@@ -1,0 +1,20 @@
+# Build artifacts & installers
+dist/
+build/
+__pycache__/
+*.pyc
+*.exe
+*.zip
+*.rar
+*.xpi
+*.log
+
+# Machine-local runtime state & generated host configs
+bridge/tunnel_url.txt
+source/bridge/tunnel_url.txt
+bridge/ytm_bridge.bat
+source/bridge/ytm_bridge.bat
+bridge/ytm_rpc_host.json
+source/bridge/ytm_rpc_host.json
+extension/RELOAD_AFTER_RESTART.txt
+source/extension/RELOAD_AFTER_RESTART.txt

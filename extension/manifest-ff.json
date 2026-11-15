@@ -1,0 +1,40 @@
+{
+  "manifest_version": 2,
+  "name": "YouTube Music Discord RPC",
+  "version": "1.1.0",
+  "description": "Show your YouTube Music track on Discord Rich Presence with listen-along support",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "ytm-rpc@rika",
+      "strict_min_version": "91.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "tabs",
+    "storage",
+    "activeTab"
+  ],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://music.youtube.com/*", "*://www.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_action": {
+    "default_popup": "popup.html",
+    "default_title": "YouTube Music RPC",
+    "default_icon": "icon.png"
+  },
+  "icons": {
+    "128": "icon.png"
+  }
+}
