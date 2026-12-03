@@ -2,9 +2,11 @@
   "use strict";
 
   const _br = (typeof browser !== 'undefined' ? browser : chrome);
-  
+
   let lastSent = null;
   let isYoutubeEnabled = false;
+  let lastKnownVideoId = null;
+  let lastKnownTrackKey = "";
 
   // Initialize settings
   _br.runtime.sendMessage({ type: "GET_SETTINGS" }, (r) => {
@@ -13,29 +15,158 @@
     }
   });
 
-  // Strip &list=, &index=, &queue= etc — keep only the video ID
-  function cleanSongUrl() {
-    try {
-      const url = new URL(window.location.href);
-      const v = url.searchParams.get("v");
-      if (v) return window.location.origin + "/watch?v=" + v;
-    } catch (_) {}
-    return window.location.href;
-  }
-
   function isNormalYoutube() {
     return window.location.hostname === "www.youtube.com";
   }
 
+  // Pick the actual main/miniplayer <video>, ignoring homepage hover-preview videos
+  function getPrimaryVideo() {
+    const preferred = document.querySelectorAll(
+      "#movie_player video, ytmusic-player video, video.html5-main-video"
+    );
+    for (const v of preferred) {
+      if (!v.paused && v.readyState > 0) return v;
+    }
+    for (const v of preferred) {
+      if (v.currentSrc || v.readyState > 0) return v;
+    }
+    const all = document.querySelectorAll("video");
+    for (const v of all) {
+      if (!v.paused && v.readyState > 0) return v;
+    }
+    return preferred[0] || all[0] || null;
+  }
+
+  function extractVideoIdFromUrl(str) {
+    if (!str || typeof str !== "string") return null;
+    try {
+      const u = new URL(str, window.location.origin);
+      const v = u.searchParams.get("v");
+      if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+    } catch (_) {}
+    const m = str.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+    if (m) return m[1];
+    const thumb = str.match(/\/vi(?:_webp)?\/([a-zA-Z0-9_-]{11})\//);
+    if (thumb) return thumb[1];
+    return null;
+  }
+
+  // Reliably find current videoId even when YouTube Music is minimized (miniplayer on Home/Library)
+  function getCurrentVideoId(title, artist, artworkUrl) {
+    // 1. Page URL (?v=...)
+    let vid = extractVideoIdFromUrl(window.location.href);
+    if (vid) return vid;
+
+    // 2. Embedded player / miniplayer links (stay populated while minimized)
+    const linkSelectors = [
+      '#movie_player a.ytp-title-link[href*="v="]',
+      'a.ytp-title-link[href*="v="]',
+      'ytmusic-player a[href*="v="]',
+      'ytmusic-player-bar a[href*="watch?v="]',
+      'ytmusic-player-bar a[href*="v="]',
+      'ytmusic-player-queue-item[selected] a[href*="v="]',
+      '#movie_player a[href*="v="]',
+    ];
+    for (const sel of linkSelectors) {
+      const el = document.querySelector(sel);
+      if (el && el.href) {
+        vid = extractVideoIdFromUrl(el.href);
+        if (vid) return vid;
+      }
+    }
+
+    // 3. Custom element attributes / meta tags
+    const ytmPlayer = document.querySelector("ytmusic-player[video-id]");
+    if (ytmPlayer) {
+      const attr = ytmPlayer.getAttribute("video-id");
+      if (attr && /^[a-zA-Z0-9_-]{11}$/.test(attr)) return attr;
+    }
+    if (isNormalYoutube()) {
+      const metaId = document.querySelector('meta[itemprop="videoId"]');
+      if (metaId && metaId.content && /^[a-zA-Z0-9_-]{11}$/.test(metaId.content)) {
+        return metaId.content;
+      }
+    }
+
+    // 4. Artwork URL (works for all i.ytimg.com/vi/<ID>/... thumbnails)
+    vid = extractVideoIdFromUrl(artworkUrl);
+    if (vid) return vid;
+
+    const barImg = document.querySelector("ytmusic-player-bar img.image, ytmusic-player-bar #thumbnail img");
+    if (barImg && barImg.src) {
+      vid = extractVideoIdFromUrl(barImg.src);
+      if (vid) return vid;
+    }
+
+    // 5. Same-track cache (handles minimizing a Song-mode track without changing tracks)
+    const trackKey = `${title}::${artist}`;
+    if (trackKey !== "::" && trackKey === lastKnownTrackKey && lastKnownVideoId) {
+      return lastKnownVideoId;
+    }
+
+    return null;
+  }
+
+  function cleanSongUrl(videoId) {
+    if (videoId) {
+      return window.location.origin + "/watch?v=" + videoId;
+    }
+    return window.location.href;
+  }
+
+  function getExplicitBehindLive() {
+    // Only trust an explicit negative DVR readout (e.g. "-5:12:30") from YouTube's player UI.
+    // Do NOT use video.seekable.end on YTM because MSE pads it ~1h ahead of the live edge.
+    const timeEls = document.querySelectorAll(
+      "#movie_player .ytp-time-current, ytmusic-player-bar .time-info"
+    );
+    for (const el of timeEls) {
+      const txt = (el.textContent || "").trim();
+      const m = txt.match(/^-(\d+):(\d{2})(?::(\d{2}))?$/);
+      if (m) {
+        return m[3] !== undefined
+          ? parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + parseInt(m[3], 10)
+          : parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+      }
+    }
+    return null;
+  }
+
+  function detectIsLive(video) {
+    if (video && video.duration === Infinity) return true;
+    if (document.querySelector("#movie_player.ytp-live, .html5-video-player.ytp-live")) {
+      return true;
+    }
+    const badges = document.querySelectorAll(
+      "#movie_player .ytp-live-badge, ytmusic-player-bar .badge-style-type-live-now"
+    );
+    for (const b of badges) {
+      const style = window.getComputedStyle(b);
+      if (style.display !== "none" && style.visibility !== "hidden" && b.offsetWidth > 0) {
+        return true;
+      }
+    }
+    if (!isNormalYoutube()) {
+      const ti = document.querySelector("ytmusic-player-bar .time-info");
+      if (ti) {
+        const txt = (ti.textContent || "").trim();
+        if (/^live$/i.test(txt) || /^-\d+:\d{2}/.test(txt)) return true;
+      }
+    }
+    return false;
+  }
+
+  function isHostAdShowing() {
+    return Boolean(
+      document.querySelector("#movie_player.ad-showing, .html5-video-player.ad-showing, #movie_player.ad-interrupting")
+    );
+  }
+
   function getState() {
     if (isNormalYoutube() && !isYoutubeEnabled) return { type: "EMPTY" };
+    if (isHostAdShowing()) return { type: "AD_PLAYING" };
 
-    let video = document.querySelector("video");
-    const videos = document.querySelectorAll("video");
-    for (let v of videos) {
-      if (!v.paused) { video = v; break; }
-    }
-    
+    const video = getPrimaryVideo();
     const ms = navigator.mediaSession;
     if (!ms || !ms.metadata) return { type: "EMPTY" };
 
@@ -49,18 +180,27 @@
       });
       artworkUrl = sorted[0].src || null;
     }
-    
+
     // Fallback artworks
-    if (!artworkUrl) {
-      if (!isNormalYoutube()) {
-        const img = document.querySelector("ytmusic-player-bar img.yt-img-shadow, #thumbnail img");
-        if (img && img.src) artworkUrl = img.src;
-      }
+    if (!artworkUrl && !isNormalYoutube()) {
+      const img = document.querySelector("ytmusic-player-bar img.yt-img-shadow, #thumbnail img");
+      if (img && img.src) artworkUrl = img.src;
     }
 
     let title = meta.title || "";
     let artist = meta.artist || "";
     let album = meta.album || "";
+
+    // On YouTube Music, mediaSession.metadata.album is often blank (e.g. Video mode / lag).
+    // Fall back to the player bar's explicit album link (browse/MPREb_...), ignoring views/years/collab artists.
+    if (!isNormalYoutube() && !album) {
+      const albumLink = document.querySelector(
+        'ytmusic-player-bar .byline a[href*="browse/MPREb_"], ytmusic-player-bar a[href*="browse/MPREb_"]'
+      );
+      if (albumLink && albumLink.textContent) {
+        album = albumLink.textContent.trim();
+      }
+    }
 
     // On regular YouTube, artist is often empty. Try to get channel name.
     if (isNormalYoutube() && !artist) {
@@ -70,36 +210,71 @@
       }
     }
 
+    const videoId = getCurrentVideoId(title, artist, artworkUrl);
+    if (videoId) {
+      lastKnownVideoId = videoId;
+      lastKnownTrackKey = `${title}::${artist}`;
+    } else if (`${title}::${artist}` !== lastKnownTrackKey) {
+      lastKnownVideoId = null;
+      lastKnownTrackKey = `${title}::${artist}`;
+    }
+
+    const isLive = detectIsLive(video);
+    const explicitBehindLive = getExplicitBehindLive();
+    const rawDur = video ? video.duration : 0;
+    const duration = (!isLive && Number.isFinite(rawDur) && rawDur > 0) ? Math.floor(rawDur) : 0;
+    const curTime = (video && Number.isFinite(video.currentTime))
+      ? Number((video.currentTime || 0).toFixed(3))
+      : 0;
+    const playbackRate = (video && Number.isFinite(video.playbackRate) && video.playbackRate > 0)
+      ? Number(video.playbackRate.toFixed(2))
+      : 1;
+
     return {
-      type:        "STATE",
-      title:       title,
-      artist:      artist,
-      album:       album,
+      type:               "STATE",
+      title:              title,
+      artist:             artist,
+      album:              album,
       artworkUrl,
-      currentTime: video ? Math.floor(video.currentTime) : 0,
-      duration:    video ? Math.floor(video.duration || 0) : 0,
-      paused:      video ? (video.paused || video.ended) : true,
-      songUrl:     cleanSongUrl(),
-      timestamp:   Date.now(),
+      currentTime:        curTime,
+      duration:           duration,
+      paused:             video ? (video.paused || video.ended) : true,
+      isLive:             isLive,
+      explicitBehindLive: explicitBehindLive,
+      playbackRate:       playbackRate,
+      source:             isNormalYoutube() ? "youtube" : "ytmusic",
+      videoId:            videoId,
+      songUrl:            cleanSongUrl(videoId),
+      timestamp:          Date.now(),
     };
   }
 
   function sendUpdate(force = false) {
     const state = getState();
+    if (state.type === "AD_PLAYING") {
+      // Ignore host ads so they never hijack Discord RPC or broadcast fake durations
+      return;
+    }
     if (state.type === "EMPTY") {
       if (lastSent && lastSent.type === "STATE") {
         lastSent = state;
-        _br.runtime.sendMessage({ type: "CLEAR" }).catch(() => {});
+        try {
+          _br.runtime.sendMessage({ type: "CLEAR" }, () => {
+            if (_br.runtime.lastError) {}
+          });
+        } catch (e) {}
       }
       return;
     }
     const sig = force || !lastSent || lastSent.type !== "STATE" ||
       lastSent.title !== state.title || lastSent.artist !== state.artist ||
-      lastSent.paused !== state.paused ||
+      lastSent.album !== state.album || lastSent.paused !== state.paused ||
+      lastSent.videoId !== state.videoId || lastSent.isLive !== state.isLive ||
+      lastSent.playbackRate !== state.playbackRate ||
+      lastSent.explicitBehindLive !== state.explicitBehindLive ||
       Math.abs((lastSent.currentTime || 0) - state.currentTime) > 4;
-    if (sig) { 
-      lastSent = state; 
-      // catch isn't always present in Chrome's sendMessage without promises, so we use a callback
+    if (sig) {
+      lastSent = state;
       try {
         _br.runtime.sendMessage({ type: "UPDATE", data: state }, () => {
           if (_br.runtime.lastError) {} // Ignore connection errors
@@ -108,25 +283,39 @@
     }
   }
 
+  let _clearTimer = null;
+
   function hookVideo() {
     const videos = document.querySelectorAll("video");
     videos.forEach(video => {
       if (!video._ytmrpc_hooked) {
         video._ytmrpc_hooked = true;
-        const h = () => setTimeout(() => sendUpdate(true), 250);
-        video.addEventListener("play",    h);
-        video.addEventListener("pause",   h);
-        video.addEventListener("seeked",  h);
+        const h = () => {
+          if (video !== getPrimaryVideo()) return;
+          if (_clearTimer) { clearTimeout(_clearTimer); _clearTimer = null; }
+          setTimeout(() => sendUpdate(true), 250);
+        };
+        video.addEventListener("play",       h);
+        video.addEventListener("pause",      h);
+        video.addEventListener("seeked",     h);
+        video.addEventListener("ratechange", h);
         video.addEventListener("timeupdate", () => {
-          // If time jumps unexpectedly, force an update
-          if (Math.abs((video.currentTime || 0) - (lastSent?.currentTime || 0)) > 4) {
-             // Only send if we are playing
-             if (!video.paused) sendUpdate(true);
+          if (video !== getPrimaryVideo()) return;
+          if (!video.paused && Math.abs((video.currentTime || 0) - (lastSent?.currentTime || 0)) > 4) {
+            sendUpdate(true);
           }
         });
         video.addEventListener("emptied", () => {
-          lastSent = null;
-          try { _br.runtime.sendMessage({ type: "CLEAR" }, () => { if(_br.runtime.lastError){} }); } catch(e){}
+          if (video !== getPrimaryVideo()) return;
+          if (_clearTimer) clearTimeout(_clearTimer);
+          _clearTimer = setTimeout(() => {
+            _clearTimer = null;
+            // Don't clear if the primary video is already playing again (e.g. hover preview or fast track switch)
+            const pv = getPrimaryVideo();
+            if (pv && !pv.paused && pv.readyState > 0) return;
+            lastSent = null;
+            try { _br.runtime.sendMessage({ type: "CLEAR" }, () => { if (_br.runtime.lastError) {} }); } catch (e) {}
+          }, 2500);
         });
       }
     });
@@ -140,7 +329,7 @@
 
   _br.runtime.onMessage.addListener((msg, _s, sendResponse) => {
     if (msg.type === "GET_STATE") { sendResponse(getState()); return true; }
-    if (msg.type === "RESUME")         { manuallyClear = false; sendUpdate(true); }
+    if (msg.type === "RESUME")    { sendUpdate(true); }
     if (msg.type === "SETTINGS_UPDATED") {
       isYoutubeEnabled = msg.settings.youtubeEnabled;
       sendUpdate(true);
@@ -148,7 +337,7 @@
 
     // Player controls
     if (msg.type === "PLAYPAUSE") {
-      const video = document.querySelector("video");
+      const video = getPrimaryVideo();
       if (video) { video.paused ? video.play() : video.pause(); }
       setTimeout(() => sendUpdate(true), 300);
     }
@@ -163,7 +352,7 @@
       setTimeout(() => sendUpdate(true), 600);
     }
     if (msg.type === "SEEK") {
-      const video = document.querySelector("video");
+      const video = getPrimaryVideo();
       if (video && typeof msg.time === "number") {
         video.currentTime = msg.time;
       }

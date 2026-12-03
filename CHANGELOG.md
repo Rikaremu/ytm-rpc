@@ -1,4 +1,30 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-04 (Promoted to Stable)
+
+### Fixed & Added
+- **Watch-Together Video Mode (`📺 Watch Video` ↔ `🎵 Audio Only`) + Volume Control:** Added a zero-reload 16:9 video theater toggle directly inside the Listen Along page (auto-expands for regular `youtube.com` videos while keeping YouTube Music compact by default, respecting manual toggles). Enables native Fullscreen, Quality, Captions, and Skip Ad while remaining strictly host-controlled for play/pause/seek/speed/DVR. Also added a local volume slider + mute toggle (persisted in `localStorage`) and smart `▶ Open Video` / `▶ Open Song` labels.
+- **Host Ad Guard (`.ad-showing`):** `content.js` now ignores host-side YouTube ads so they never hijack Discord RPC or broadcast fake ad durations to viewers.
+- **Miniplayer Video ID & Hover-Preview Fix:** `content.js` now extracts `videoId` from embedded player/miniplayer DOM links (`a.ytp-title-link`, `ytmusic-player`, thumbnail URLs, and same-track cache) even when minimized on YouTube Music's Home/Library pages (where `?v=` disappears from the URL). Also targets the primary player `<video>` directly so browsing Home hover-previews never triggers false `CLEAR`s or breaks Listen Along.
+- **Host Playback Speed Sync:** Tracks `video.playbackRate` (with instant `ratechange` hook) and syncs it to every Listen Along client via `resolveTargetRate(hostRate)`, adjusts live host time interpolation (`elapsed * hostRate`), and shows speed (e.g. `1.5x`) on both Discord RPC and the Listen Along player when `rate != 1.0`.
+- **Full Livestream & Live DVR Rewind Sync (`● LIVE` / `⏪ -5h 12m LIVE`):**
+  - `ytm_bridge.py` checks YouTube's `"isLiveNow":true` metadata asynchronously once per unique `videoId` (cached in memory), guaranteeing 100% live detection even on YouTube Music where DOM `.ytp-live` badges are hidden.
+  - `ytm_bridge.py` tracks the true monotonic host live edge (`_live_edge_base` / `_live_edge_mono`), ignoring YouTube Music's static `+1h` MSE `video.seekable.end` padding (which previously caused fake `-59:21` lag and 4-second seek stutter), while still accepting explicit `-H:MM:SS` player offsets from `content.js`.
+  - Listen Along calibrates each listener's YouTube IFrame live edge on first play and computes `targetPos = listenerLiveEdge - hostBehindLive`, so rewinding 5 hours back in a livestream (or jumping back to LIVE) syncs cleanly across all listeners without `+9,119,023s` drift.
+  - Discord RPC omits `end` on livestreams (no broken `07:32:46 / 13:59:50` bar or 1h headroom), showing `🔴 LIVE · by Artist · 43m` at live edge or `⏪ -5h 12m LIVE · by Artist · 43m` when rewound in DVR.
+
+## Date: 2026-12-03 (Promoted to Stable)
+
+### Added & Improved
+- **Clean Discord RPC Card & 5-Minute Persistent Listening Session:** Line 2 (`state`) now displays `by Artist · 43m` (plus `· 🎧 X listening` when 1+ listeners are connected), while Line 3 / image hover tooltip (`large_text`) is reserved **strictly for real album names** (omitted completely on singles/videos or when `album == title`). Session time is saved to `session.json` and only resets after > **5 minutes** paused/stopped.
+- **YTM Player-Bar DOM Album Fallback:** `content.js` now falls back to YouTube Music's explicit album link (`a[href*="browse/MPREb_"]`) inside `ytmusic-player-bar` when `mediaSession.metadata.album` is empty, without misreading view counts, years, or featured artists.
+- **Spotify-Style Pause Behavior:** Pausing cleanly hides the Discord RPC card (no ugly green fallback timer and no mismatched progress bars) while keeping Listen Along WebSocket listeners connected (`⏸ Host paused`), and immediately restores the card with your saved session time and listener count when you press Play again.
+- **Live Listener Count in RPC:** Automatically appends `· 🎧 X listening` to Line 2 whenever 1+ listeners are connected to your Listen Along stream (debounced 1.5s so bursts of joins collapse into a single RPC update).
+- **Live Drift Telemetry:** Added a live `drift: ±0.00s` readout right next to `events: N` on the Listen Along web player (color-coded green `<= 0.6s`, amber `<= 2.2s`, red `> 2.2s`).
+- **Initial Buffering Compensation:** Automatically compensates for YouTube IFrame initial load/buffering latency the moment playback transitions to `PLAYING`, snapping listeners within ~0.25–0.5s of the host.
+- **High-Precision Timestamps & Late-Join Advancement:** `content.js` now sends millisecond-precision float `currentTime` instead of `Math.floor`, and the WebSocket server advances cached `currentTime` via monotonic host time when a new listener joins mid-song.
+- **Smart Drift Correction:** Dynamically checks `player.getAvailablePlaybackRates()` for a subtle speed nudge (`<= 1.12x` / `>= 0.88x`), falling back to a cooldown-protected clean seek (`> 2.2s` drift, `4s` cooldown) so music never chipmunks at `1.25x`. Intentional big host jumps (`> 6.0s`) bypass the 4s cooldown (1s guard) for instant snap-to-seek even right after a track change.
+- **Restored Working WS+HTTP Source & Tunnel Validation:** Restored the proven `websockets` (`WS+HTTP`) server into `bridge/ytm_bridge.py` and rejected `api.trycloudflare.com` from being saved or reused in `tunnel_url.txt`.
+
 ## Date: 2026-09-17
 
 ### Added

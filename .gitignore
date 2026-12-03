@@ -10,6 +10,9 @@ __pycache__/
 *.log
 
 # Machine-local runtime state & generated host configs
+session.json
+bridge/session.json
+source/bridge/session.json
 bridge/tunnel_url.txt
 source/bridge/tunnel_url.txt
 bridge/ytm_bridge.bat

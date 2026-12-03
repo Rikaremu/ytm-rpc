@@ -53,8 +53,9 @@ let settings = { listenAlong: true };
 let showSettings = false;
 
 function liveTime() {
-  if (!snapshot || snapshot.paused) return snapshot ? snapshot.currentTime : 0;
-  return Math.min(snapshot.currentTime + (Date.now() - snapshotAt) / 1000,
+  if (!snapshot || snapshot.paused || snapshot.isLive) return snapshot ? snapshot.currentTime : 0;
+  const rate = Number(snapshot.playbackRate) || 1;
+  return Math.min(snapshot.currentTime + ((Date.now() - snapshotAt) / 1000) * rate,
                   snapshot.duration || 9999);
 }
 
@@ -223,8 +224,10 @@ function renderPlayer(state, cleared) {
   const progThumb = el("div", "prog-bar-thumb"); progThumb.id = "prog-thumb";
   const progWrap  = el("div", "prog-bar-wrap");  progWrap.id  = "prog-wrap";
   progWrap.appendChild(progFill); progWrap.appendChild(progThumb);
-  const tCur = el("span"); tCur.id = "t-cur"; tCur.textContent = "0:00";
-  const tDur = el("span"); tDur.textContent = fmt(state.duration);
+  const tCur = el("span"); tCur.id = "t-cur";
+  tCur.textContent = state.isLive ? "\u25cf LIVE" : "0:00";
+  if (state.isLive) { tCur.style.color = "#ff3333"; tCur.style.fontWeight = "700"; }
+  const tDur = el("span"); tDur.textContent = state.isLive ? "LIVE STREAM" : fmt(state.duration);
   const times = el("div", "times");
   times.appendChild(tCur); times.appendChild(tDur);
   const progSec = el("div", "prog-section");
@@ -278,7 +281,7 @@ function renderPlayer(state, cleared) {
     if (sp) sp.className = "spin-ring" + (snapshot.paused ? "" : " playing");
   });
   progWrap.addEventListener("click", function(e) {
-    if (!state.duration) return;
+    if (!state.duration || state.isLive) return;
     const rect = progWrap.getBoundingClientRect();
     snapshot.currentTime = Math.floor(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * state.duration);
     snapshotAt = Date.now();
@@ -292,6 +295,12 @@ function renderPlayer(state, cleared) {
     const fill = document.getElementById("prog-fill"), thumb = document.getElementById("prog-thumb");
     const tC   = document.getElementById("t-cur");
     if (!fill) return;
+    if (snapshot && snapshot.isLive) {
+      fill.style.width = "100%";
+      if (thumb) thumb.style.left = "100%";
+      if (tC) tC.textContent = "\u25cf LIVE";
+      return;
+    }
     const cur = liveTime(), pct = Math.min(100, cur / ((snapshot && snapshot.duration) || 1) * 100);
     fill.style.width = pct + "%";
     if (thumb) thumb.style.left = pct + "%";
