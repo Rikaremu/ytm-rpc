@@ -20,10 +20,11 @@ license to:
       Download, install, and run official unmodified releases of the Software
       solely for private, non-commercial, personal use.
 
-  (b) SOURCE INSPECTION & FEEDBACK:
+  (b) SOURCE INSPECTION & CONTRIBUTIONS:
       View, read, and audit the public source code of the Software for
-      transparency and security verification, and submit bug reports, feature
-      suggestions, or issue feedback to the copyright holder.
+      transparency and security verification, submit bug reports or feature
+      suggestions, and fork this repository on GitHub solely for the purpose
+      of preparing and submitting Pull Requests back to YTM-RPC.
 
 NO OTHER RIGHTS OR LICENSES ARE GRANTED BY IMPLICATION, ESTOPPEL, OR OTHERWISE.
 
