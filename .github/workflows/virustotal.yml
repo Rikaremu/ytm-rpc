@@ -122,9 +122,9 @@ jobs:
           readme = open("README.md", encoding="utf-8").read()
           new_block = (
               "<!-- LATEST_VERIFICATION_START -->\n"
-              f"- **Latest Release (`{tag}` — `ytm-rpc-setup.exe`):**\n"
-              f"  - **SHA-256:** `{sha}`\n"
-              f"  - **VirusTotal Scan:** [View live report]({vt_url})\n"
+              f"- Latest release (`{tag}`, `ytm-rpc-setup.exe`)\n"
+              f"  - SHA-256: `{sha}`\n"
+              f"  - VirusTotal: [View report]({vt_url})\n"
               "<!-- LATEST_VERIFICATION_END -->"
           )
           if "<!-- LATEST_VERIFICATION_START -->" in readme:

@@ -1,60 +1,51 @@
 # Rich Presence for YouTube Music (YTM-RPC)
 
-Display what you are listening to on **YouTube Music** (and optionally **YouTube**) as your live **Discord Rich Presence**, complete with host-synced **Listen Along** and **Watch Together** for friends.
+Shows what you are playing on YouTube Music (and optionally YouTube) as your Discord Rich Presence, with host-synced Listen Along and Watch Together links for friends.
 
----
+## What it does
 
-## Features
+- Displays track title, artist, album tooltip (only on real albums), artwork, progress timestamps, playback speed (`1.25x`, `1.5x`, etc.), and `LIVE` / DVR indicators on Discord.
+- Hides the Discord status card while paused (like Spotify) so it does not leave a stale timer up, while keeping Listen Along viewers connected and remembering your total listened time for up to 5 minutes.
+- Hosts a Listen Along and Watch Together web page over a Cloudflare Quick Tunnel so friends can click the Discord button and join with no browser extension installed. Viewers can switch between compact audio mode and 16:9 video mode without reloading, adjust their own volume, and stay synced to your seeks, playback speed, and pauses. Discord also shows how many listeners are connected.
+- Detects 24/7 YouTube Music livestreams via YouTube metadata (`isLiveNow`) and tracks the live edge so rewinding hours back in DVR or jumping back to live stays in sync.
+- Ignores YouTube ad segments (`.ad-showing`) so ads do not replace your Discord status or broadcast ad durations.
+- Includes a toolbar popup with artwork, a scrubbable progress bar, Play/Pause/Prev/Next buttons, Stop/Resume RPC, a Listen Along toggle, and an opt-in switch for regular `youtube.com` videos.
 
-- **Live Discord Rich Presence:** Displays track title, artist, album tooltip (`large_text` reserved strictly for real albums), artwork thumbnail, accurate timestamps, playback speed (`1.25x`, `1.5x`, etc.), and `🔴 LIVE` / `⏪ DVR` indicators.
-- **Spotify-Style Pause & 5-Minute Session Memory:** Pauses cleanly hide the Discord status card (preventing stale/green fallback timers) while keeping Listen Along friends connected (`⏸ Host paused`) and preserving your total listened timer for up to 5 minutes.
-- **Listen Along & Watch Together:** Shares a one-click Cloudflare Quick Tunnel link on Discord with a web player for friends (no extension needed on the viewer's side):
-  - Zero-reload toggle between compact **Audio Only** and **16:9 Theater Video** (auto-expands for regular `youtube.com` videos), plus a saved local volume slider & mute button.
-  - Sub-second precision sync with initial buffering compensation, playback speed matching, live drift telemetry, and a debounced live listener counter (`🎧 X listening`) shown on Discord.
-- **Full Livestream & DVR Rewind Sync:** Detects YouTube Music 24/7 livestreams automatically via YouTube metadata (`isLiveNow`) and calibrates each viewer's live edge so rewinding hours back in DVR or jumping back to LIVE stays in sync.
-- **Host Ad Guard:** Ignores YouTube player ad segments (`.ad-showing`) so ads never overwrite your Discord card or broadcast fake durations.
-- **Toolbar Mini-Player Popup:** Shows current artwork, progress scrub bar, Play/Pause/Prev/Next controls, Stop/Resume RPC, **Listen Along** toggle, and opt-in **YouTube.com Support**.
+## Security and privacy
 
----
+Everything runs locally between your browser, the companion bridge (`ytm_bridge.exe`), and your Discord Desktop client. There are no developer servers, analytics, or tracking.
 
-## Security & Privacy
-
-- **Zero Telemetry or Developer Servers:** Everything runs locally between your browser, the local companion bridge (`ytm_bridge.exe`), and your local Discord Desktop client.
-- **Localhost-Only Sync Server (`127.0.0.1`):** WebSocket upgrades enforce strict `Origin` matching (blocking Cross-Site WebSocket Hijacking), omit wildcard CORS headers, and serve the sync player with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and an exact SHA-256 `Content-Security-Policy`.
-- **Authenticated Local IPC & Safe File Extraction:** Master/Slave local UDP forwarding uses a per-session 256-bit `.ipc_token`, input fields and YouTube CDN URLs are strictly validated, native frames are size-capped, and archive extraction validates paths against Zip Slip traversal.
-- **Instant Tunnel Teardown:** Turning off **Listen Along** immediately kills `cloudflared` and returns `CLEAR` to any active polls.
-- **Minimal Extension Permissions:** Only `nativeMessaging`, `storage`, `*://music.youtube.com/*`, and `*://www.youtube.com/*` — read the full [Privacy Policy](PRIVACY_POLICY.md).
-
----
+- The local sync server binds only to `127.0.0.1`, checks the WebSocket `Origin` header to block cross-site WebSocket hijacking, omits wildcard CORS headers, and serves the listener page with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and a SHA-256 `Content-Security-Policy`.
+- Local Master/Slave UDP forwarding uses a per-session 256-bit `.ipc_token`, input fields and YouTube CDN URLs are validated, native messaging frames are capped in size, and zip extraction checks against path traversal.
+- Turning off Listen Along kills `cloudflared` immediately and sends `CLEAR` to active polls.
+- The extension only requests `nativeMessaging`, `storage`, `*://music.youtube.com/*`, and `*://www.youtube.com/*`. Full details are in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
 
 ## Installation (Windows)
 
-1. Download **`ytm-rpc-setup.exe`** from the latest [GitHub Release](https://github.com/Rikaremu/ytm-rpc/releases/latest).
-2. Run **`ytm-rpc-setup.exe`** and click **Install Bridge** (installs `ytm_bridge.exe`, optional `cloudflared.exe`, and browser Native Messaging host keys in `HKCU`).
-3. Add the browser extension:
-   - **Firefox (Developer Edition / Nightly, or upcoming AMO release):** Click **Install (Firefox)** in Setup to install `ytm-rpc@rika.xpi`. *(Official Firefox Add-ons & Chrome Web Store listings are currently in submission/review.)*
-   - **Chrome / Edge / Brave:** Click **Install (Chromium)** in Setup, open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select `%APPDATA%\ytm-rpc\chrome-extension`.
-4. Open [music.youtube.com](https://music.youtube.com) and play a track — your Discord Rich Presence updates automatically.
+1. Download `ytm-rpc-setup.exe` from the latest [GitHub Release](https://github.com/Rikaremu/ytm-rpc/releases/latest).
+2. Run `ytm-rpc-setup.exe` and click Install Bridge. This installs `ytm_bridge.exe`, optional `cloudflared.exe`, and the browser Native Messaging host registry keys in `HKCU`.
+3. Add the extension to your browser (official Firefox Add-ons and Chrome Web Store listings are currently in review):
+   - Firefox: click Install (Firefox) in Setup to load `ytm-rpc@rika.xpi`.
+   - Chrome, Edge, or Brave: click Install (Chromium) in Setup, open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, click Load unpacked, and select `%APPDATA%\ytm-rpc\chrome-extension`.
+4. Open [music.youtube.com](https://music.youtube.com) and play a track. Discord updates automatically.
 
-### Verifying Downloads (SHA-256 & VirusTotal)
+### Verifying downloads
 
-You can verify `ytm-rpc-setup.exe` against [SHA256SUMS.txt](SHA256SUMS.txt) before running it:
+You can check `ytm-rpc-setup.exe` against [SHA256SUMS.txt](SHA256SUMS.txt) in PowerShell before running it:
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\ytm-rpc-setup.exe
 ```
 
 <!-- LATEST_VERIFICATION_START -->
-- **Latest Release (`v1.2.0` — `ytm-rpc-setup.exe`):**
-  - **SHA-256:** `c8dabbee2bd79312699988ab1d835ee21d0b74cf05f7b7577cd999b256283308`
-  - **VirusTotal Scan:** [View live report](https://www.virustotal.com/gui/file/c8dabbee2bd79312699988ab1d835ee21d0b74cf05f7b7577cd999b256283308)
+- Latest release (`v1.2.0`, `ytm-rpc-setup.exe`)
+  - SHA-256: `c8dabbee2bd79312699988ab1d835ee21d0b74cf05f7b7577cd999b256283308`
+  - VirusTotal: [View report](https://www.virustotal.com/gui/file/c8dabbee2bd79312699988ab1d835ee21d0b74cf05f7b7577cd999b256283308)
 <!-- LATEST_VERIFICATION_END -->
 
-> *Note: `ytm-rpc-setup.exe` is an unsigned PyInstaller (`--onefile`) bundle compiled directly from the public source in this repository. Unsigned PyInstaller binaries can occasionally trigger heuristic false positives on minor antivirus engines — feel free to audit the code or build it yourself.*
+`ytm-rpc-setup.exe` is an unsigned PyInstaller (`--onefile`) binary built from the source in this repo. Unsigned PyInstaller builds often trigger false positives on a few minor antivirus engines, so you can inspect the code or build it yourself if you prefer.
 
----
-
-## Repository Structure
+## Project layout
 
 ```text
 ytm-rpc/
@@ -69,21 +60,17 @@ ytm-rpc/
 └── LICENSE                  # Source-Available Freeware License (All Rights Reserved)
 ```
 
----
-
 ## Contributing
 
-Bug reports, feature ideas, and pull requests are always welcome!
+Bug reports, feature ideas, and pull requests are welcome.
 
-- Found a bug or YouTube Music layout change? Open an [Issue](https://github.com/Rikaremu/ytm-rpc/issues).
-- Want to submit a fix or improvement? Feel free to fork this repository on GitHub and open a Pull Request back to `Rikaremu/ytm-rpc`. *(By submitting a PR, you agree to Section 4 of [LICENSE](LICENSE).)*
+- Found a bug or a YouTube Music layout change? Open an [Issue](https://github.com/Rikaremu/ytm-rpc/issues).
+- Want to submit a fix or improvement? Fork this repo on GitHub and open a pull request back to `Rikaremu/ytm-rpc`. Submitting a PR means you agree to Section 4 of [LICENSE](LICENSE).
 
----
+## License
 
-## License & Trademarks
+Free for personal use, source-available, all rights reserved.
 
-**Free for Personal Use — Source-Available (All Rights Reserved).**
+You can download, run, and read YTM-RPC for personal, non-commercial use. You may not copy, modify, fork for distribution, redistribute, repackage, or use any code or assets from this project in commercial, corporate, or third-party projects without written permission from Rika (`Rikaremu`). See [LICENSE](LICENSE) for the full terms.
 
-You are welcome to download, run, and inspect YTM-RPC for personal, non-commercial use. However, **you may NOT copy, modify, fork for distribution, redistribute, repackage, or use any code or assets from this project in commercial, corporate, or third-party projects without prior written permission from Rika (`Rikaremu`).** See [LICENSE](LICENSE) for full terms.
-
-*YTM-RPC is an independent, unofficial project and is not affiliated with or endorsed by Google LLC, YouTube, Discord Inc., or Cloudflare, Inc. Provided "as is" without warranty.*
+YTM-RPC is an independent, unofficial project and is not affiliated with or endorsed by Google LLC, YouTube, Discord Inc., or Cloudflare, Inc. Provided "as is" without warranty.
