@@ -36,6 +36,16 @@ Display what you are listening to on **YouTube Music** (and optionally **YouTube
    - **Chrome / Edge / Brave:** Click **Install (Chromium)** in Setup, open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select `%APPDATA%\ytm-rpc\chrome-extension`.
 4. Open [music.youtube.com](https://music.youtube.com) and play a track — your Discord Rich Presence updates automatically.
 
+### Verifying Downloads (SHA-256)
+
+You can verify `ytm-rpc-setup.exe` against [SHA256SUMS.txt](SHA256SUMS.txt) before running it:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\ytm-rpc-setup.exe
+```
+
+- **`v1.2.0` (`ytm-rpc-setup.exe`):** `c8dabbee2bd79312699988ab1d835ee21d0b74cf05f7b7577cd999b256283308`
+
 ---
 
 ## Repository Structure
