@@ -30,8 +30,11 @@ EXT_ID        = "ytm-rpc@rika"
 EXT_XPI_NAME  = f"{EXT_ID}.xpi"
 FF_PROFILES   = os.path.join(APPDATA, "Mozilla", "Firefox", "Profiles")
 
-# Extension IDs the Chromium host manifest always trusts (see allowed_origins in do_install).
-CHROME_EXT_IDS = {"pijjmcleegkdnlhgjofbnedmpjcmnoaj"}
+# Extension IDs the Chromium host manifest always trusts (dev unpacked key + permanent Chrome Web Store ID).
+CHROME_EXT_IDS = {
+    "pijjmcleegkdnlhgjofbnedmpjcmnoaj",
+    "iogpfpofcagdabgihekncnbibccecabn",
+}
 HOST_NAME      = "ytm_rpc_host"
 # Registry keys do_install writes for each browser's native messaging host.
 NATIVE_HOST_REG_KEYS = [
