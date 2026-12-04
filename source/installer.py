@@ -40,10 +40,12 @@ NATIVE_HOST_REG_KEYS = [
     r"Software\Microsoft\Edge\NativeMessagingHosts\ytm_rpc_host",
     r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\ytm_rpc_host",
 ]
+FF_MANIFEST_PATH     = os.path.join(HOST_DIR, "ytm_rpc_host_ff.json")
+CHROME_MANIFEST_PATH = os.path.join(HOST_DIR, "ytm_rpc_host_chrome.json")
 HOST_MANIFEST_FILES = [
     MANIFEST_PATH,  # legacy single-manifest name from older installers
-    os.path.join(HOST_DIR, "ytm_rpc_host_ff.json"),
-    os.path.join(HOST_DIR, "ytm_rpc_host_chrome.json"),
+    FF_MANIFEST_PATH,
+    CHROME_MANIFEST_PATH,
 ]
 
 def _registry_key_exists(key_path):
@@ -234,6 +236,33 @@ def _safe_extract_zip(zip_path, dest_dir):
         z.extractall(base_real)
 
 
+def sync_chrome_host_manifest(log=None):
+    """Ensure ytm_rpc_host_chrome.json includes every detected YTM-RPC Chromium extension ID.
+    Returns True if the manifest file was written/updated, False if already up to date."""
+    _, detected_ids = scan_chromium_extensions()
+    allowed_origins = [f"chrome-extension://{eid}/" for eid in sorted(CHROME_EXT_IDS | detected_ids)]
+    manifest_chrome = {
+        "name": HOST_NAME,
+        "description": "YouTube Music Discord RPC",
+        "path": os.path.join(INSTALL_DIR, "ytm_bridge.exe"),
+        "type": "stdio",
+        "allowed_origins": allowed_origins,
+    }
+    try:
+        if os.path.isfile(CHROME_MANIFEST_PATH):
+            with open(CHROME_MANIFEST_PATH, "r", encoding="utf-8") as f:
+                if json.load(f) == manifest_chrome:
+                    return False
+    except Exception:
+        pass
+    os.makedirs(HOST_DIR, exist_ok=True)
+    with open(CHROME_MANIFEST_PATH, "w", encoding="utf-8") as f:
+        json.dump(manifest_chrome, f, indent=2)
+    if log:
+        log(f"Updated Chromium manifest allowed_origins: {CHROME_MANIFEST_PATH}")
+    return True
+
+
 def do_install(log):
     log("=== Starting Installation / Repair ===")
     kill_bridge(log)
@@ -264,37 +293,24 @@ def do_install(log):
     else: log("Kept existing config.json")
     os.makedirs(HOST_DIR, exist_ok=True)
     manifest_ff = {
-        "name": "ytm_rpc_host",
+        "name": HOST_NAME,
         "description": "YouTube Music Discord RPC",
         "path": os.path.join(INSTALL_DIR, "ytm_bridge.exe"),
         "type": "stdio",
         "allowed_extensions": [EXT_ID]
     }
-    _, detected_chromium_ids = scan_chromium_extensions()
-    allowed_chromium_ids = sorted(CHROME_EXT_IDS | detected_chromium_ids)
-    manifest_chrome = {
-        "name": HOST_NAME,
-        "description": "YouTube Music Discord RPC",
-        "path": os.path.join(INSTALL_DIR, "ytm_bridge.exe"),
-        "type": "stdio",
-        "allowed_origins": [f"chrome-extension://{eid}/" for eid in allowed_chromium_ids]
-    }
-    
-    ff_manifest_path = os.path.join(HOST_DIR, "ytm_rpc_host_ff.json")
-    chrome_manifest_path = os.path.join(HOST_DIR, "ytm_rpc_host_chrome.json")
-    
-    with open(ff_manifest_path, "w", encoding="utf-8") as f: json.dump(manifest_ff, f, indent=2)
-    with open(chrome_manifest_path, "w", encoding="utf-8") as f: json.dump(manifest_chrome, f, indent=2)
-    log(f"Generated Firefox manifest: {ff_manifest_path}")
-    log(f"Generated Chromium manifest: {chrome_manifest_path}")
+    with open(FF_MANIFEST_PATH, "w", encoding="utf-8") as f:
+        json.dump(manifest_ff, f, indent=2)
+    log(f"Generated Firefox manifest: {FF_MANIFEST_PATH}")
+    sync_chrome_host_manifest(log)
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Mozilla\NativeMessagingHosts\ytm_rpc_host") as k:
-        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, ff_manifest_path)
+        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, FF_MANIFEST_PATH)
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Google\Chrome\NativeMessagingHosts\ytm_rpc_host") as k:
-        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, chrome_manifest_path)
+        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, CHROME_MANIFEST_PATH)
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Edge\NativeMessagingHosts\ytm_rpc_host") as k:
-        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, chrome_manifest_path)
+        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, CHROME_MANIFEST_PATH)
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\ytm_rpc_host") as k:
-        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, chrome_manifest_path)
+        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, CHROME_MANIFEST_PATH)
     log("Registered native host keys in Windows Registry (HKCU).")
     log("Done!")
 
@@ -470,6 +486,8 @@ class App(tk.Tk):
             state, exts = detect_state()
             if state != getattr(self, "_last_state", None) or exts != getattr(self, "_last_exts", None):
                 self._log(f"State dynamically changed to {state} {exts}")
+                if bridge_installed():
+                    sync_chrome_host_manifest(self._log)
                 self._render_state(state, exts)
         self.after(2000, self._live_polling)
 
@@ -543,6 +561,8 @@ class App(tk.Tk):
     def _refresh_state(self):
         self._clear_btns()
         self._log("Detecting installation state...")
+        if bridge_installed():
+            sync_chrome_host_manifest(self._log)
         state, exts = detect_state()
         self._log(f"State: {state}, Browsers: {', '.join(exts) if exts else 'None'}")
         self._render_state(state, exts)
@@ -709,6 +729,8 @@ class App(tk.Tk):
         current_exts = get_installed_extensions()
         
         if len(current_exts) > len(self._exts_before):
+            if bridge_installed():
+                sync_chrome_host_manifest(self._log)
             self.after(0, self._ext_confirmed)
         elif self._ext_poll_attempts >= 120:
             self.after(0, self._ext_timeout)
