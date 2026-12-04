@@ -1,0 +1,178 @@
+name: Release Checksums & VirusTotal Scan
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to scan (defaults to latest release)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  checksum-and-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Resolve release tag & download installer
+        id: rel
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ -n "${{ github.event.release.tag_name }}" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          else
+            TAG="$(gh release view --json tagName -q .tagName)"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          gh release download "$TAG" --pattern "ytm-rpc-setup.exe" --dir /tmp/rel_asset --clobber
+          SHA="$(sha256sum /tmp/rel_asset/ytm-rpc-setup.exe | awk '{print $1}')"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          printf "%s  ytm-rpc-setup.exe\n" "$SHA" > SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --clobber
+
+      - name: Submit installer to VirusTotal
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+          FILE_SHA256: ${{ steps.rel.outputs.sha256 }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.request, uuid
+
+          key = os.environ.get("VT_API_KEY", "").strip()
+          sha = os.environ["FILE_SHA256"]
+          exe_path = "/tmp/rel_asset/ytm-rpc-setup.exe"
+          if not key:
+              print("VT_API_KEY secret not set; skipping upload.")
+              raise SystemExit(0)
+
+          req = urllib.request.Request(
+              f"https://www.virustotal.com/api/v3/files/{sha}",
+              headers={"x-apikey": key},
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  data = json.loads(r.read().decode("utf-8"))
+                  print("Already indexed on VirusTotal:", data["data"]["attributes"]["last_analysis_stats"])
+                  raise SystemExit(0)
+          except urllib.error.HTTPError as e:
+              if e.code != 404:
+                  raise
+
+          size = os.path.getsize(exe_path)
+          if size > 32 * 1024 * 1024:
+              req_u = urllib.request.Request(
+                  "https://www.virustotal.com/api/v3/files/upload_url",
+                  headers={"x-apikey": key},
+              )
+              with urllib.request.urlopen(req_u, timeout=20) as r:
+                  upload_url = json.loads(r.read().decode("utf-8"))["data"]
+          else:
+              upload_url = "https://www.virustotal.com/api/v3/files"
+
+          boundary = "----VTBoundary" + uuid.uuid4().hex
+          with open(exe_path, "rb") as f:
+              raw = f.read()
+          body = (
+              f"--{boundary}\r\n"
+              'Content-Disposition: form-data; name="file"; filename="ytm-rpc-setup.exe"\r\n'
+              "Content-Type: application/octet-stream\r\n\r\n"
+          ).encode("utf-8") + raw + f"\r\n--{boundary}--\r\n".encode("utf-8")
+
+          up = urllib.request.Request(
+              upload_url,
+              data=body,
+              headers={
+                  "x-apikey": key,
+                  "Content-Type": f"multipart/form-data; boundary={boundary}",
+                  "Content-Length": str(len(body)),
+              },
+              method="POST",
+          )
+          with urllib.request.urlopen(up, timeout=180) as r:
+              resp = json.loads(r.read().decode("utf-8"))
+              print("Submitted to VirusTotal, analysis id:", resp["data"]["id"])
+          PY
+
+      - name: Update Release Notes & README with latest SHA-256 and VirusTotal link
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.rel.outputs.tag }}
+          SHA: ${{ steps.rel.outputs.sha256 }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+
+          tag = os.environ["TAG"]
+          sha = os.environ["SHA"]
+          vt_url = f"https://www.virustotal.com/gui/file/{sha}"
+
+          # 1. Update README latest verification block
+          readme = open("README.md", encoding="utf-8").read()
+          new_block = (
+              "<!-- LATEST_VERIFICATION_START -->\n"
+              f"- **Latest Release (`{tag}` — `ytm-rpc-setup.exe`):**\n"
+              f"  - **SHA-256:** `{sha}`\n"
+              f"  - **VirusTotal Scan:** [View live report]({vt_url})\n"
+              "<!-- LATEST_VERIFICATION_END -->"
+          )
+          if "<!-- LATEST_VERIFICATION_START -->" in readme:
+              updated = re.sub(
+                  r"<!-- LATEST_VERIFICATION_START -->.*?<!-- LATEST_VERIFICATION_END -->",
+                  new_block,
+                  readme,
+                  flags=re.DOTALL,
+              )
+              if updated != readme:
+                  open("README.md", "w", encoding="utf-8").write(updated)
+
+          # 2. Update release notes idempotently
+          body = subprocess.check_output(
+              ["gh", "release", "view", tag, "--json", "body", "-q", ".body"],
+              text=True,
+          )
+          rel_block = (
+              "<!-- YTM_VERIFICATION_START -->\n"
+              "#### Verification (SHA-256 & VirusTotal)\n"
+              "```text\n"
+              f"{sha}  ytm-rpc-setup.exe\n"
+              "```\n"
+              "- Verify on PowerShell: `Get-FileHash -Algorithm SHA256 .\\ytm-rpc-setup.exe`\n"
+              f"- **VirusTotal Report:** {vt_url}\n"
+              "  *(Unsigned PyInstaller `--onefile` builds can occasionally trigger heuristic false positives on minor AV engines; full source code is public in this repository.)*\n"
+              "<!-- YTM_VERIFICATION_END -->"
+          )
+          if "<!-- YTM_VERIFICATION_START -->" in body:
+              new_body = re.sub(
+                  r"<!-- YTM_VERIFICATION_START -->.*?<!-- YTM_VERIFICATION_END -->",
+                  rel_block,
+                  body,
+                  flags=re.DOTALL,
+              )
+          else:
+              new_body = body.rstrip() + "\n\n" + rel_block + "\n"
+          if new_body != body:
+              open("/tmp/rel_notes.md", "w", encoding="utf-8").write(new_body)
+              subprocess.check_call(["gh", "release", "edit", tag, "--notes-file", "/tmp/rel_notes.md"])
+          PY
+
+      - name: Commit updated SHA256SUMS.txt & README.md
+        run: |
+          if [ -n "$(git status --porcelain SHA256SUMS.txt README.md)" ]; then
+            git config user.name "Rikaremu"
+            git config user.email "55464905+Rikaremu@users.noreply.github.com"
+            git add SHA256SUMS.txt README.md
+            git commit -m "Update SHA-256 & VirusTotal links for ${{ steps.rel.outputs.tag }}"
+            git push origin main
+          fi

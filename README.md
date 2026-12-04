@@ -36,7 +36,7 @@ Display what you are listening to on **YouTube Music** (and optionally **YouTube
    - **Chrome / Edge / Brave:** Click **Install (Chromium)** in Setup, open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select `%APPDATA%\ytm-rpc\chrome-extension`.
 4. Open [music.youtube.com](https://music.youtube.com) and play a track — your Discord Rich Presence updates automatically.
 
-### Verifying Downloads (SHA-256)
+### Verifying Downloads (SHA-256 & VirusTotal)
 
 You can verify `ytm-rpc-setup.exe` against [SHA256SUMS.txt](SHA256SUMS.txt) before running it:
 
@@ -44,7 +44,13 @@ You can verify `ytm-rpc-setup.exe` against [SHA256SUMS.txt](SHA256SUMS.txt) befo
 Get-FileHash -Algorithm SHA256 .\ytm-rpc-setup.exe
 ```
 
-- **`v1.2.0` (`ytm-rpc-setup.exe`):** `c8dabbee2bd79312699988ab1d835ee21d0b74cf05f7b7577cd999b256283308`
+<!-- LATEST_VERIFICATION_START -->
+- **Latest Release (`v1.2.0` — `ytm-rpc-setup.exe`):**
+  - **SHA-256:** `c8dabbee2bd79312699988ab1d835ee21d0b74cf05f7b7577cd999b256283308`
+  - **VirusTotal Scan:** [View live report](https://www.virustotal.com/gui/file/c8dabbee2bd79312699988ab1d835ee21d0b74cf05f7b7577cd999b256283308)
+<!-- LATEST_VERIFICATION_END -->
+
+> *Note: `ytm-rpc-setup.exe` is an unsigned PyInstaller (`--onefile`) bundle compiled directly from the public source in this repository. Unsigned PyInstaller binaries can occasionally trigger heuristic false positives on minor antivirus engines — feel free to audit the code or build it yourself.*
 
 ---
 
