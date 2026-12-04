@@ -67,6 +67,7 @@ Bug reports, feature ideas, and pull requests are welcome.
 
 - Found a bug or a YouTube Music layout change? Open an [Issue](https://github.com/Rikaremu/ytm-rpc/issues).
 - Want to submit a fix or improvement? Fork this repo on GitHub and open a pull request back to `Rikaremu/ytm-rpc`. Submitting a PR means you agree to Section 4 of [LICENSE](LICENSE).
+- If you find YTM-RPC useful and want to leave an optional tip, you can support the project on [Buy Me a Coffee](https://buymeacoffee.com/rikarem).
 
 ## License
 
