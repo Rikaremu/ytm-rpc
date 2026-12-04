@@ -55,9 +55,10 @@ ytm-rpc/
 ├── extension/               # Browser extension source (content script, background worker, popup UI)
 ├── source/                  # Mirrored build sources synced with installer & bridge
 ├── installer.py             # Windows GUI Setup / Repair / Uninstaller
-├── PRIVACY_POLICY.md        # Extension & companion app privacy disclosures
-├── CHANGELOG.md             # Release history
-└── LICENSE                  # Source-Available Freeware License (All Rights Reserved)
+├── PRIVACY_POLICY.md          # Extension & companion app privacy disclosures
+├── CHANGELOG.md               # Release history
+├── LICENSE                    # Source-Available Freeware License (All Rights Reserved)
+└── THIRD_PARTY_LICENSES.txt   # Upstream open-source license notices
 ```
 
 ## Contributing

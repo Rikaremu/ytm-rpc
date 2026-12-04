@@ -16,8 +16,9 @@ Subject to strict compliance with all terms of this License, the copyright
 holder grants you a free, worldwide, non-exclusive, non-transferable, revocable
 license to:
 
-  (a) PERSONAL USE:
-      Download, install, and run official unmodified releases of the Software
+  (a) PERSONAL USE & LOCAL SOURCE BUILDS:
+      Download, install, and run official unmodified releases of the Software,
+      or compile the unmodified official source code locally on your own device,
       solely for private, non-commercial, personal use.
 
   (b) SOURCE INSPECTION & CONTRIBUTIONS:
@@ -77,9 +78,14 @@ copyrights and licenses:
 
   - `pypresence` (MIT License).
   - `websockets` (BSD-3-Clause License).
+  - `Python` runtime (Python Software Foundation License).
+  - `PyInstaller` bootloader (GPLv2 with Bootloader Exception).
   - `cloudflared` (Apache-2.0 License, Cloudflare, Inc. — external tunnel binary).
   - YouTube IFrame Player API, browser WebExtension APIs, and Discord Rich
     Presence protocols remain governed by their respective platform owners' terms.
+
+Full third-party copyright notices and license texts are provided in
+THIRD_PARTY_LICENSES.txt.
 
 ================================================================================
 6. TRADEMARKS & NON-AFFILIATION
