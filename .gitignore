@@ -10,6 +10,9 @@ __pycache__/
 *.log
 
 # Machine-local runtime state & generated host configs
+.ipc_token
+bridge/.ipc_token
+source/bridge/.ipc_token
 session.json
 bridge/session.json
 source/bridge/session.json

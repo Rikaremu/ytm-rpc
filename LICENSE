@@ -1,53 +1,73 @@
-PROPRIETARY LICENSE — ALL RIGHTS RESERVED
-Copyright (c) 2026 Rika. All Rights Reserved.
+SOURCE-AVAILABLE FREEWARE LICENSE — ALL RIGHTS RESERVED
+Copyright (c) 2026 Rika (Rikaremu). All Rights Reserved.
 
 ================================================================================
 1. OWNERSHIP & COVERED WORK ("YTM-RPC")
 ================================================================================
 This license governs all original source code, browser extension files, native
 messaging bridge scripts, installers, icons, and documentation authored by or
-created exclusively for Rika for "YTM-RPC" (collectively, "the Software"),
-excluding any Third-Party Components listed in Section 4 below.
+created for Rika (Rikaremu) for "YTM-RPC" (collectively, "the Software"),
+excluding any Third-Party Components listed in Section 5 below.
 
 ================================================================================
-2. STRICT PROHIBITION — EXCLUSIVE PERSONAL & AUTHORIZED USE ONLY
+2. PERMITTED FREE PERSONAL USE & SOURCE INSPECTION
 ================================================================================
-Except as expressly permitted in writing by the copyright holder (Rika):
+Subject to strict compliance with all terms of this License, the copyright
+holder grants you a free, worldwide, non-exclusive, non-transferable, revocable
+license to:
 
-  (a) PERSONAL USE ONLY:
-      Only Rika — and specific private individuals personally and expressly
-      authorized by Rika ("Authorized Recipients") — may possess, install,
-      or run the Software, strictly for private, non-commercial personal use
-      and private testing.
+  (a) PERSONAL USE:
+      Download, install, and run official unmodified releases of the Software
+      solely for private, non-commercial, personal use.
 
-  (b) NO EDITING OR DERIVATIVE WORKS:
-      NO PERSON OTHER THAN RIKA may modify, edit, patch, adapt, translate,
-      create derivative works from, merge, decompile, disassemble, or reverse-
-      engineer the Software (except to the minimum extent strictly required
-      under applicable law or any applicable third-party open-source license
-      strictly with respect to that third-party component itself).
+  (b) SOURCE INSPECTION & FEEDBACK:
+      View, read, and audit the public source code of the Software for
+      transparency and security verification, and submit bug reports, feature
+      suggestions, or issue feedback to the copyright holder.
 
-  (c) NO REDISTRIBUTION OR COMMERCIAL USE:
-      NO PERSON OTHER THAN RIKA may copy, share, distribute, redistribute,
-      re-upload, mirror, host, publish, sublicense, rent, lease, or sell the
-      Software (in whole or in part, compiled or source form), even to friends,
-      groups, servers, or public websites, without prior explicit permission
-      directly from Rika.
-
-  (d) REVOCATION:
-      Any authorization granted by Rika to an Authorized Recipient is personal,
-      non-transferable, and revocable at any time at Rika's sole discretion.
-      Upon revocation or breach of these terms, the recipient must immediately
-      delete all copies of the Software in their possession.
+NO OTHER RIGHTS OR LICENSES ARE GRANTED BY IMPLICATION, ESTOPPEL, OR OTHERWISE.
 
 ================================================================================
-3. ATTRIBUTION
+3. STRICT PROHIBITIONS
 ================================================================================
-  Project Creator, Owner & Lead Designer: Rika
-  Development Assistance: Developed exclusively for Rika
+Except as expressly authorized in advance in writing directly by Rika
+(Rikaremu), NO individual, group, organization, business, or corporation may:
+
+  (a) NO COPYING OR DERIVATIVE WORKS:
+      Copy, reproduce, modify, adapt, translate, fork for distribution, create
+      derivative works from, or incorporate any portion of the Software (in
+      source or compiled form) into any other application, browser extension,
+      script, service, or repository — whether commercial OR non-commercial.
+
+  (b) NO REDISTRIBUTION OR REPACKAGING:
+      Redistribute, mirror, re-upload, repackage, publish, sublicense, rent,
+      lease, host as a hosted service, or sell the Software (in whole or in
+      part) on any website, extension store, or platform without prior written
+      permission from Rika (Rikaremu).
+
+  (c) NO COMMERCIAL, CORPORATE, OR AI/DATASET USE:
+      Use the Software (or any part of its code or assets) for any commercial,
+      corporate, enterprise, monetized, ad-supported, or automated commercial
+      dataset / AI-model training purpose without a separate written commercial
+      license executed by Rika (Rikaremu).
+
+  (d) REMOVAL OF NOTICES:
+      Remove, obscure, or alter any copyright notice, attribution, trademark
+      disclaimer, or license notice included in the Software.
+
+Any breach of this License automatically terminates your rights under Section 2.
 
 ================================================================================
-4. THIRD-PARTY COMPONENTS & EXCEPTIONS
+4. VOLUNTARY CONTRIBUTIONS
+================================================================================
+If you voluntarily submit bug fixes, suggestions, or pull requests to this
+repository, you grant Rika (Rikaremu) a perpetual, irrevocable, worldwide,
+royalty-free right to use, modify, and distribute those contributions inside
+YTM-RPC under this License, without granting you any license or ownership over
+the rest of the Software.
+
+================================================================================
+5. THIRD-PARTY COMPONENTS & EXCEPTIONS
 ================================================================================
 This license DOES NOT alter, supersede, or claim ownership over any third-party
 software, libraries, packages, SDKs, or assets used alongside or bundled with
@@ -55,15 +75,24 @@ YTM-RPC. All third-party components remain under their respective owners'
 copyrights and licenses:
 
   - `pypresence` (MIT License).
-  - `cloudflared` (Apache-2.0, Cloudflare, Inc. — external tunnel binary).
-  - Browser WebExtension APIs and Discord Rich Presence protocols remain under
-    their respective platform owners' terms.
+  - `websockets` (BSD-3-Clause License).
+  - `cloudflared` (Apache-2.0 License, Cloudflare, Inc. — external tunnel binary).
+  - YouTube IFrame Player API, browser WebExtension APIs, and Discord Rich
+    Presence protocols remain governed by their respective platform owners' terms.
 
 ================================================================================
-5. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+6. TRADEMARKS & NON-AFFILIATION
+================================================================================
+YTM-RPC ("Rich Presence for YouTube Music") is an independent, unofficial
+project and is not affiliated with, endorsed by, sponsored by, or associated
+with Google LLC, YouTube, Discord Inc., or Cloudflare, Inc. All product names,
+logos, and trademarks belong to their respective owners.
+
+================================================================================
+7. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
 ================================================================================
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
 COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING
-FROM THE USE OF THE SOFTWARE.
+FROM THE USE OF OR INABILITY TO USE THE SOFTWARE.

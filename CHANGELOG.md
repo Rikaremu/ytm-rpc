@@ -1,4 +1,16 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-04 (v1.2.0 Stable — Security Hardening, Chrome Auto-Sync & Store Hygiene)
+
+### Fixed & Added
+- **Installer Chrome Detection & Uninstall Fixes (`installer.py` / `installer_experimental.py`):**
+  - Fixed Chrome extension detection by normalizing Windows paths, checking on-disk `manifest.json` (ignoring stale entries in `Secure Preferences`), verifying scoped YouTube host permissions + `nativeMessaging` + `connectNative("ytm_rpc_host")`, and automatically syncing detected Chromium extension IDs into `ytm_rpc_host_chrome.json` (`allowed_origins`) on startup, install/repair, and live extension polling.
+  - Hid the **Uninstall** button on `EXT_ONLY` when `%APPDATA%\ytm-rpc` has no local files, updated `do_uninstall()` to clean up all 3 host manifest files and all 4 browser registry keys (Firefox, Chrome, Edge, Brave), and added Zip Slip path validation (`_safe_extract_zip()`).
+- **Security & Privacy Hardening (`bridge/ytm_bridge.py`, `extension/*`):**
+  - Bound `SyncServer` strictly to `127.0.0.1` instead of `0.0.0.0`, removed wildcard `Access-Control-Allow-Origin: *`, added `/ws` WebSocket `Origin` validation (403 on cross-origin pages), enforced an exact SHA-256 `Content-Security-Policy` with zero inline handlers, added `X-Frame-Options: DENY` / `nosniff` / `no-referrer` / `/robots.txt`, capped WebSocket client count & frame sizes, and immediately stopped `cloudflared` + cleared `/state` when Listen Along is toggled off.
+  - Authenticated localhost Master/Slave UDP forwarding with a 256-bit `.ipc_token`, sanitized all strings/URLs/artwork hosts/floats, capped native message frames (1 MB) and metadata fetches (2 MB), and enabled 512 KB rotating logs.
+  - Added strict `sender.id`, YouTube URL, `!sender.tab`, and `isSafeArtworkUrl()` checks in `extension/background.js`, `content.js`, and `popup.js`, removed unused `tabs`/`activeTab` permissions, and fixed popup HTML markup.
+- **Repository Documentation & Licensing:** Added `README.md`, `PRIVACY_POLICY.md`, and updated `LICENSE` to a clear Source-Available Freeware license (free personal use & inspection; no unauthorized copying, redistribution, derivative works, or commercial/corporate use).
+
 ## Date: 2026-12-04 (Promoted to Stable)
 
 ### Fixed & Added
