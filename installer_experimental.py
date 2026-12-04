@@ -30,13 +30,156 @@ EXT_ID        = "ytm-rpc@rika"
 EXT_XPI_NAME  = f"{EXT_ID}.xpi"
 FF_PROFILES   = os.path.join(APPDATA, "Mozilla", "Firefox", "Profiles")
 
-def bridge_installed():
-    if not os.path.exists(os.path.join(INSTALL_DIR, "ytm_bridge.exe")): return False
+# Extension IDs the Chromium host manifest always trusts (see allowed_origins in do_install).
+CHROME_EXT_IDS = {"pijjmcleegkdnlhgjofbnedmpjcmnoaj"}
+HOST_NAME      = "ytm_rpc_host"
+# Registry keys do_install writes for each browser's native messaging host.
+NATIVE_HOST_REG_KEYS = [
+    REGISTRY_KEY,
+    r"Software\Google\Chrome\NativeMessagingHosts\ytm_rpc_host",
+    r"Software\Microsoft\Edge\NativeMessagingHosts\ytm_rpc_host",
+    r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\ytm_rpc_host",
+]
+HOST_MANIFEST_FILES = [
+    MANIFEST_PATH,  # legacy single-manifest name from older installers
+    os.path.join(HOST_DIR, "ytm_rpc_host_ff.json"),
+    os.path.join(HOST_DIR, "ytm_rpc_host_chrome.json"),
+]
+
+def _registry_key_exists(key_path):
     try:
-        k = winreg.OpenKey(winreg.HKEY_CURRENT_USER, REGISTRY_KEY)
+        k = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path)
         winreg.CloseKey(k)
         return True
     except OSError: return False
+
+def bridge_installed():
+    if not os.path.exists(os.path.join(INSTALL_DIR, "ytm_bridge.exe")): return False
+    return any(_registry_key_exists(k) for k in NATIVE_HOST_REG_KEYS)
+
+def has_local_install_files():
+    """True if the install folder still has files, i.e. there is something for Uninstall to remove.
+    (Dangling registry/manifest entries alone don't count: Install rewrites them and Uninstall
+    clears them, but they aren't a user-visible install.)"""
+    try:
+        return os.path.isdir(INSTALL_DIR) and bool(os.listdir(INSTALL_DIR))
+    except OSError:
+        return True
+
+def chromium_profile_roots():
+    local = os.environ.get("LOCALAPPDATA", "")
+    return {
+        "Chrome": os.path.join(local, "Google", "Chrome", "User Data"),
+        "Edge": os.path.join(local, "Microsoft", "Edge", "User Data"),
+        "Brave": os.path.join(local, "BraveSoftware", "Brave-Browser", "User Data"),
+    }
+
+def _norm_path(p):
+    """Normalise a Windows path for comparison (case, slashes, trailing sep, \\\\?\\ prefix)."""
+    if not p: return ""
+    p = str(p)
+    if p.startswith("\\\\?\\"): p = p[4:]
+    return os.path.normcase(os.path.normpath(p))
+
+def _is_valid_chromium_ext_id(ext_id):
+    return isinstance(ext_id, str) and len(ext_id) == 32 and all("a" <= c <= "p" for c in ext_id)
+
+def _resolve_chromium_ext_dir(base_path, prof, ext_id, raw_path):
+    """Resolve a Chromium extension's directory on disk (handles both unpacked absolute paths
+    and Web Store relative paths under <profile>/Extensions/<raw_path>)."""
+    if not raw_path:
+        return ""
+    raw_path = str(raw_path)
+    if raw_path.startswith("\\\\?\\"):
+        raw_path = raw_path[4:]
+    if os.path.isabs(raw_path):
+        return raw_path
+    # Chrome stores Web Store relative paths as "<ext_id>\\<version>" under <profile>\\Extensions\\
+    cand = os.path.join(base_path, prof, "Extensions", raw_path)
+    if os.path.isdir(cand):
+        return cand
+    return os.path.join(base_path, prof, "Extensions", ext_id, raw_path)
+
+def _dir_is_ytm_rpc_extension(ext_dir):
+    """Verify an on-disk Chromium extension directory is YTM-RPC by inspecting manifest.json
+    and checking that its background script connects to our native host (ytm_rpc_host)."""
+    manifest_file = os.path.join(ext_dir, "manifest.json")
+    if not os.path.isfile(manifest_file):
+        return False
+    try:
+        with open(manifest_file, "r", encoding="utf-8", errors="ignore") as f:
+            manifest = json.load(f)
+    except Exception:
+        return False
+    if not isinstance(manifest, dict):
+        return False
+    perms = manifest.get("permissions") or []
+    if not isinstance(perms, list) or "nativeMessaging" not in perms:
+        return False
+    bg = manifest.get("background") or {}
+    bg_files = []
+    if isinstance(bg, dict):
+        sw = bg.get("service_worker")
+        if isinstance(sw, str):
+            bg_files.append(sw)
+        scripts = bg.get("scripts")
+        if isinstance(scripts, list):
+            bg_files.extend(s for s in scripts if isinstance(s, str))
+    for rel in bg_files:
+        bg_path = os.path.join(ext_dir, rel)
+        if not os.path.isfile(bg_path):
+            continue
+        try:
+            with open(bg_path, "r", encoding="utf-8", errors="ignore") as f:
+                if HOST_NAME in f.read():
+                    return True
+        except Exception:
+            continue
+    return False
+
+def scan_chromium_extensions():
+    """Return (browsers_found, detected_ext_ids) across Chrome, Edge, and Brave profiles.
+    Detects:
+      - installer's unpacked folder (%APPDATA%\\ytm-rpc\\chrome-extension) if manifest.json exists,
+      - known official IDs in CHROME_EXT_IDS (if not a stale deleted unpacked folder),
+      - any locally loaded unpacked or store build whose on-disk manifest/background targets ytm_rpc_host."""
+    browsers = []
+    detected_ids = set()
+
+    ext_dir = os.path.join(INSTALL_DIR, "chrome-extension")
+    ext_dir_norm = _norm_path(ext_dir)
+    ext_dir_valid = os.path.isfile(os.path.join(ext_dir, "manifest.json"))
+
+    for browser_name, base_path in chromium_profile_roots().items():
+        if not os.path.isdir(base_path): continue
+        found_in_browser = False
+        try:
+            profiles = [d for d in os.listdir(base_path) if d == "Default" or d.startswith("Profile ")]
+        except Exception: continue
+        for prof in profiles:
+            for pref_name in ("Secure Preferences", "Preferences"):
+                pref_path = os.path.join(base_path, prof, pref_name)
+                if not os.path.isfile(pref_path): continue
+                try:
+                    with open(pref_path, "r", encoding="utf-8", errors="ignore") as f:
+                        data = json.load(f)
+                except Exception: continue
+                exts = (data.get("extensions") or {}).get("settings") or {}
+                for ext_id, info in exts.items():
+                    if not isinstance(info, dict): continue
+                    raw_path = info.get("path", "")
+                    resolved_dir = _resolve_chromium_ext_dir(base_path, prof, ext_id, raw_path)
+                    by_path = ext_dir_valid and _norm_path(raw_path) == ext_dir_norm
+                    by_id = ext_id in CHROME_EXT_IDS and (
+                        info.get("location") != 4 or os.path.isfile(os.path.join(resolved_dir, "manifest.json")))
+                    by_manifest = bool(resolved_dir) and _dir_is_ytm_rpc_extension(resolved_dir)
+                    if by_path or by_id or by_manifest:
+                        found_in_browser = True
+                        if _is_valid_chromium_ext_id(ext_id):
+                            detected_ids.add(ext_id)
+        if found_in_browser:
+            browsers.append(browser_name)
+    return browsers, detected_ids
 
 def get_installed_extensions():
     installed = []
@@ -47,38 +190,9 @@ def get_installed_extensions():
                     installed.append("Firefox")
                     break
         except Exception: pass
-        
-    chromium_paths = {
-        "Chrome": os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google\\Chrome\\User Data"),
-        "Edge": os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft\\Edge\\User Data"),
-        "Brave": os.path.join(os.environ.get("LOCALAPPDATA", ""), "BraveSoftware\\Brave-Browser\\User Data")
-    }
-    
-    import json
-    chrome_ext_dir = os.path.join(INSTALL_DIR, "chrome-extension").lower()
-    
-    for browser_name, base_path in chromium_paths.items():
-        if not os.path.exists(base_path): continue
-        try:
-            for prof in os.listdir(base_path):
-                if prof == "Default" or prof.startswith("Profile "):
-                    for pref_name in ["Preferences", "Secure Preferences"]:
-                        pref_path = os.path.join(base_path, prof, pref_name)
-                        if os.path.exists(pref_path):
-                            try:
-                                with open(pref_path, "r", encoding="utf-8", errors="ignore") as f:
-                                    data = json.load(f)
-                                    exts = data.get("extensions", {}).get("settings", {})
-                                    found = False
-                                    for ext_id, ext_info in exts.items():
-                                        path = ext_info.get("path", "").lower()
-                                        if path == chrome_ext_dir or path == chrome_ext_dir + "\\":
-                                            installed.append(browser_name)
-                                            found = True
-                                            break
-                                    if found: break
-                            except Exception: pass
-        except Exception: pass
+
+    chromium_browsers, _ = scan_chromium_extensions()
+    installed.extend(chromium_browsers)
     return installed
 
 def detect_state():
@@ -128,12 +242,14 @@ def do_install(log):
         "type": "stdio",
         "allowed_extensions": [EXT_ID]
     }
+    _, detected_chromium_ids = scan_chromium_extensions()
+    allowed_chromium_ids = sorted(CHROME_EXT_IDS | detected_chromium_ids)
     manifest_chrome = {
-        "name": "ytm_rpc_host",
+        "name": HOST_NAME,
         "description": "YouTube Music Discord RPC",
         "path": os.path.join(INSTALL_DIR, "ytm_bridge.exe"),
         "type": "stdio",
-        "allowed_origins": ["chrome-extension://pijjmcleegkdnlhgjofbnedmpjcmnoaj/"]
+        "allowed_origins": [f"chrome-extension://{eid}/" for eid in allowed_chromium_ids]
     }
     
     ff_manifest_path = os.path.join(HOST_DIR, "ytm_rpc_host_ff.json")
@@ -201,22 +317,24 @@ def do_uninstall(log):
                     errors.append(str(e))
                     log(f"WARNING: {e}")
 
-    if os.path.exists(MANIFEST_PATH):
+    for manifest_file in HOST_MANIFEST_FILES:
+        if os.path.exists(manifest_file):
+            try:
+                os.remove(manifest_file)
+                log(f"Deleted manifest file: {manifest_file}")
+            except Exception as e:
+                errors.append(str(e))
+                log(f"WARNING: {e}")
+
+    for reg_key in NATIVE_HOST_REG_KEYS:
         try:
-            os.remove(MANIFEST_PATH)
-            log(f"Deleted manifest file: {MANIFEST_PATH}")
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, reg_key)
+            log(f"Deleted Registry Key: HKCU\\{reg_key}")
+        except FileNotFoundError:
+            pass
         except Exception as e:
             errors.append(str(e))
             log(f"WARNING: {e}")
-
-    try:
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, REGISTRY_KEY)
-        log(f"Deleted Registry Key: HKCU\\{REGISTRY_KEY}")
-    except FileNotFoundError:
-        log("Registry key already absent")
-    except Exception as e:
-        errors.append(str(e))
-        log(f"WARNING: {e}")
 
     if access_denied:
         raise PermissionError(
@@ -443,10 +561,12 @@ class App(tk.Tk):
 
         elif state == "EXT_ONLY":
             self._dot.configure(fg=YELLOW)
-            self._status_title.configure(text="Warning: Unrecognised extension detected", fg=YELLOW)
-            self._status_body.configure(text=f"The extension is installed in ({ext_list_str}), but the bridge is missing. This usually means the extension was installed from an untrusted or outdated source. Please go to your browser's extensions page to remove it, then reinstall from here.")
+            self._status_title.configure(text="Extension installed, bridge missing", fg=YELLOW)
+            self._status_body.configure(text=f"The extension is installed in ({ext_list_str}), but the native bridge is not installed yet. Click 'Install Bridge' below to connect it.")
             mkbtn(self._btn_row, "  Install Bridge  ", self._do_install, bg=YELLOW, fg="#111").pack(side="left")
-            mkbtn(self._btn_row, "  Uninstall  ", self._do_uninstall, bg="#1e1e1e", fg=FG_MED).pack(side="left", padx=(10,0))
+            # Only offer Uninstall when there are actually bridge files to remove.
+            if has_local_install_files():
+                mkbtn(self._btn_row, "  Uninstall  ", self._do_uninstall, bg="#1e1e1e", fg=FG_MED).pack(side="left", padx=(10,0))
 
         elif state == "BOTH":
             self._dot.configure(fg=GREEN)
@@ -498,7 +618,6 @@ class App(tk.Tk):
         self._live_poll_paused = False
         self._dot.configure(fg=GREEN)
         self._status_title.configure(text="Bridge installed!", fg=FG)
-        self._status_body.configure(text="Click an 'Install' button below to add the extension to your browser.")
         self._clear_btns()
         
         chromium_paths = {
@@ -514,11 +633,20 @@ class App(tk.Tk):
         if len(available_chromium) > 0:
             if not all(b in exts for b in available_chromium):
                 show_chr = True
+
+        if exts and (show_ff or show_chr):
+            self._status_body.configure(text=f"Bridge installed and connected to {', '.join(exts)}! You can close this window, or install to another browser below.")
+        elif exts:
+            self._status_body.configure(text=f"Bridge installed and connected to {', '.join(exts)}! Open YouTube Music and play a song — it will appear in Discord.")
+        else:
+            self._status_body.configure(text="Click an 'Install' button below to add the extension to your browser.")
                 
         if show_ff:
             mkbtn(self._btn_row, "  Install (Firefox)  ", lambda: open_extension_installer(on_launched=self._ext_launched)).pack(side="left")
         if show_chr:
             mkbtn(self._btn_row, "  Install (Chromium)  ", lambda: open_chrome_extension_instructions(on_launched=self._ext_launched), bg="#4285F4").pack(side="left", padx=(10 if show_ff else 0, 0))
+        if exts or (not show_ff and not show_chr):
+            mkbtn(self._btn_row, "  Close  ", self.destroy, bg="#1e1e1e", fg=FG_MED).pack(side="left", padx=(10 if (show_ff or show_chr) else 0, 0))
 
     def _install_error(self, err):
         self._live_poll_paused = False
