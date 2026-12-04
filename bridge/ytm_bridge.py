@@ -17,12 +17,17 @@ import struct
 import time
 import threading
 import logging
+import logging.handlers
 import os
 import signal
 import subprocess
 import re
 import asyncio
 import socket
+import hashlib
+import hmac
+import math
+import secrets
 from urllib.parse import urlparse, parse_qs
 
 # ── PyInstaller compatibility ─────────────────────────────────────────────────
@@ -47,8 +52,14 @@ else:
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 
+_log_handler = logging.handlers.RotatingFileHandler(
+    os.path.join(_dir, "ytm_bridge.log"),
+    maxBytes=512 * 1024,
+    backupCount=1,
+    encoding="utf-8",
+)
 logging.basicConfig(
-    filename=os.path.join(_dir, "ytm_bridge.log"),
+    handlers=[_log_handler],
     level=logging.INFO,
     format="%(asctime)s %(levelname)-8s %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
@@ -66,13 +77,16 @@ def load_config():
         log.error(f"Failed to load config.json: {e}")
         return {}
 
-cfg             = load_config()
-CLIENT_ID       = str(cfg.get("client_id", "")).strip()
-CLEAR_ON_PAUSE  = bool(cfg.get("clear_on_pause", False))
-SYNC_PORT       = int(cfg.get("sync_port", 28452))
-TUNNEL_URL_FILE   = os.path.join(_dir, "tunnel_url.txt")
-SESSION_FILE      = os.path.join(_dir, "session.json")
-SESSION_RESET_SEC = 300  # reset listened timer only after > 5 minutes paused/stopped
+cfg                 = load_config()
+CLIENT_ID           = str(cfg.get("client_id", "")).strip()
+CLEAR_ON_PAUSE      = bool(cfg.get("clear_on_pause", False))
+SYNC_PORT           = int(cfg.get("sync_port", 28452))
+TUNNEL_URL_FILE     = os.path.join(_dir, "tunnel_url.txt")
+SESSION_FILE        = os.path.join(_dir, "session.json")
+IPC_TOKEN_FILE      = os.path.join(_dir, ".ipc_token")
+SESSION_RESET_SEC   = 300        # reset listened timer only after > 5 minutes paused/stopped
+MAX_NATIVE_MSG_BYTES = 1_048_576 # 1 MB cap per native-messaging frame
+MAX_WS_CLIENTS      = 100        # max concurrent Listen Along WebSocket clients
 
 # ── Listener HTML page (served to friends) ────────────────────────────────────
 
@@ -144,7 +158,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
     <div class="join-icon">&#127925;</div>
     <div class="join-song" id="join-song">Waiting for stream&hellip;</div>
     <div class="join-artist" id="join-artist"></div>
-    <button class="join-btn" onclick="joinStream()">&#9654;&nbsp;Join Stream</button>
+    <button id="join-btn" class="join-btn">&#9654;&nbsp;Join Stream</button>
     <div class="join-hint">Audio &amp; video start when you tap Join</div>
   </div>
   <div class="art-wrap">
@@ -162,13 +176,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
     <div class="sync-status" id="sync">Tap Join Stream to listen</div>
     <div class="dbg" id="dbg">events: 0 &middot; drift: &mdash;</div>
     <div class="toolbar">
-      <button id="mode-btn" class="btn btn-ghost" onclick="toggleVideoMode()" title="Switch between compact audio card and 16:9 video (also lets you Skip Ads)">&#128250; Watch Video</button>
+      <button id="mode-btn" class="btn btn-ghost" title="Switch between compact audio card and 16:9 video">&#128250; Watch Video</button>
       <div class="vol-wrap" title="Local volume">
-        <button id="vol-btn" class="vol-btn" onclick="toggleMute()">&#128266;</button>
-        <input id="vol-slider" class="vol-slider" type="range" min="0" max="100" value="100" oninput="onVolumeChange(this.value)">
+        <button id="vol-btn" class="vol-btn">&#128266;</button>
+        <input id="vol-slider" class="vol-slider" type="range" min="0" max="100" value="100">
       </div>
     </div>
-    <a id="open-link" class="btn btn-red" href="https://music.youtube.com" target="_blank">Open in YouTube Music &#8599;</a>
+    <a id="open-link" class="btn btn-red" href="https://music.youtube.com" target="_blank" rel="noopener noreferrer">Open in YouTube Music &#8599;</a>
   </div>
 </div>
 <script>
@@ -433,7 +447,7 @@ function syncDriftNow(){
     }
   }
 
-  // Hard seek fallback when drift exceeds threshold (big host jumps >6s bypass the 4s cooldown)
+  // Hard seek fallback when drift exceeds threshold (big host jumps >6s skip the 4s cooldown)
   var cooldown=absD>BIG_JUMP_SEC?BIG_JUMP_COOLDOWN_MS:SEEK_COOLDOWN_MS;
   if(absD>HARD_SEEK_SEC&&(now-lastSeekAt)>cooldown){
     setRateSafe(baseRate);
@@ -526,18 +540,19 @@ function updateUI(state){
   renderLiveProgress();
   qs('#pulse').className='pulse-ring'+(localPaused||!joined?'':' playing');
   var ol=qs('#open-link');
-  if(state.songUrl)ol.href=state.songUrl;
+  if(state.songUrl&&(state.songUrl.indexOf('https://music.youtube.com/')===0||state.songUrl.indexOf('https://www.youtube.com/')===0)){ol.href=state.songUrl;}
+  else{ol.href='https://music.youtube.com';}
   ol.textContent=(localSource==='youtube'?'Open in YouTube \u2197':'Open in YouTube Music \u2197');
   var a=qs('#art');
-  if(state.artworkUrl){a.src=state.artworkUrl;a.style.display='block';qs('#art-ph').style.display='none';}
-  else{a.style.display='none';qs('#art-ph').style.display='flex';}
+  if(state.artworkUrl&&state.artworkUrl.indexOf('https://')===0){a.src=state.artworkUrl;a.style.display='block';qs('#art-ph').style.display='none';}
+  else{a.removeAttribute('src');a.style.display='none';qs('#art-ph').style.display='flex';}
 }
 
 function applyState(state){
   updateUI(state);
   if(!joined||!playerReady){pendingState=state;return;}
   var vid=state.videoId,paused=!!state.paused;
-  if(!vid)return;
+  if(!vid||!/^[A-Za-z0-9_-]{11}$/.test(vid))return;
   var targetRate=resolveTargetRate(hostRate);
   if(vid!==currentVid){
     embedFailed=false;
@@ -627,10 +642,31 @@ function connect(){
   ws.onerror=function(){};
   ws.onclose=function(){connEl.textContent='Reconnecting\u2026';connEl.className='conn error';setTimeout(connect,2000);};
 }
+var joinBtn=qs('#join-btn'),modeBtn=qs('#mode-btn'),volBtn=qs('#vol-btn'),volSlider=qs('#vol-slider');
+if(joinBtn)joinBtn.addEventListener('click',joinStream);
+if(modeBtn)modeBtn.addEventListener('click',toggleVideoMode);
+if(volBtn)volBtn.addEventListener('click',toggleMute);
+if(volSlider)volSlider.addEventListener('input',function(){onVolumeChange(this.value);});
 connect();
 </script>
 </body>
 </html>"""
+
+import base64
+_script_match = re.search(r"<script>(.*?)</script>", LISTENER_HTML, re.DOTALL)
+_LISTENER_SCRIPT_SHA256 = (
+    base64.b64encode(hashlib.sha256(_script_match.group(1).encode("utf-8")).digest()).decode("ascii")
+    if _script_match else ""
+)
+_LISTENER_CSP = (
+    "default-src 'none'; "
+    f"script-src 'sha256-{_LISTENER_SCRIPT_SHA256}' https://www.youtube.com https://s.ytimg.com; "
+    "style-src 'unsafe-inline'; "
+    "img-src https://*.ytimg.com https://*.googleusercontent.com https://*.ggpht.com https://*.gstatic.com data:; "
+    "frame-src https://www.youtube.com https://www.youtube-nocookie.com; "
+    "connect-src 'self' ws: wss:; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
 
 # ── Native messaging I/O ──────────────────────────────────────────────────────
 
@@ -641,8 +677,11 @@ def read_message():
     n = struct.unpack("<I", raw)[0]
     if n == 0:
         return None
+    if n > MAX_NATIVE_MSG_BYTES:
+        log.warning(f"Rejected oversized native message ({n} bytes)")
+        return None
     raw = _stdin_bin.read(n)
-    if not raw:
+    if not raw or len(raw) < n:
         return None
     return json.loads(raw.decode("utf-8"))
 
@@ -653,28 +692,72 @@ def send_message(obj):
     _stdout_bin.write(data)
     _stdout_bin.flush()
 
-# ── URL helpers ───────────────────────────────────────────────────────────────
+# ── URL & Input sanitizers ────────────────────────────────────────────────────
+
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_SAFE_ARTWORK_HOSTS = ("ytimg.com", "googleusercontent.com", "ggpht.com", "gstatic.com")
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _validate_video_id(vid) -> str | None:
+    if isinstance(vid, str) and _VIDEO_ID_RE.fullmatch(vid):
+        return vid
+    return None
+
 
 def _clean_ytm_url(url: str) -> str:
-    """Strip &list=, &index=, &queue= etc. — keep only ?v=VIDEO_ID."""
+    """Strip &list=, &index=, &queue= etc. — keep only validated https YouTube ?v=VIDEO_ID."""
     try:
-        parsed = urlparse(url)
-        if "youtube" in parsed.netloc:
-            v = parse_qs(parsed.query).get("v", [None])[0]
+        parsed = urlparse(str(url or ""))
+        if parsed.scheme == "https" and parsed.hostname in ("music.youtube.com", "www.youtube.com"):
+            v = _validate_video_id(parse_qs(parsed.query).get("v", [None])[0])
             if v:
-                return f"https://music.youtube.com/watch?v={v}"
+                return f"https://{parsed.hostname}/watch?v={v}"
     except Exception:
         pass
-    return url if url.startswith("http") else "https://music.youtube.com"
+    return "https://music.youtube.com"
 
 
 def _extract_video_id(url: str) -> str | None:
-    """Get the bare video ID from a YouTube Music URL."""
+    """Get a validated 11-character video ID from a YouTube/YouTube Music URL."""
     try:
-        v = parse_qs(urlparse(url).query).get("v", [None])[0]
-        return v
+        parsed = urlparse(str(url or ""))
+        if parsed.scheme in ("http", "https") and parsed.hostname in ("music.youtube.com", "www.youtube.com", "youtu.be"):
+            v = parse_qs(parsed.query).get("v", [None])[0]
+            return _validate_video_id(v)
     except Exception:
+        pass
+    return None
+
+
+def _is_safe_artwork_url(url) -> str | None:
+    """Allow only bounded https:// artwork URLs from Google/YouTube CDN hosts."""
+    if not isinstance(url, str) or len(url) > 512:
         return None
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme == "https" and any(host == h or host.endswith("." + h) for h in _SAFE_ARTWORK_HOSTS):
+            return url
+    except Exception:
+        pass
+    return None
+
+
+def _clean_text(val, max_len: int = 128) -> str:
+    if val is None:
+        return ""
+    return _CTRL_CHARS_RE.sub("", str(val))[:max_len]
+
+
+def _safe_float(val, default: float = 0.0, lo: float = 0.0, hi: float = 864000.0) -> float:
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(f):
+        return default
+    return max(lo, min(hi, f))
 
 # ── WebSocket + HTTP Sync Server ──────────────────────────────────────────────
 
@@ -713,6 +796,8 @@ class SyncServer:
 
     def _live_snapshot(self) -> dict | None:
         """Return current_state with currentTime (or behindLive) adjusted for elapsed wall time."""
+        if not _listen_along_enabled:
+            return {"type": "CLEAR"}
         st = self.current_state
         if not st or st.get("type") != "STATE":
             return st
@@ -763,6 +848,10 @@ class SyncServer:
     async def _ws_handler(self, websocket):
         peer = str(websocket.remote_address)
         with self._clients_lock:
+            if len(self._clients) >= MAX_WS_CLIENTS:
+                log.warning(f"WS client limit reached ({MAX_WS_CLIENTS}), rejecting {peer}")
+                await websocket.close(code=1013, reason="Server busy")
+                return
             self._clients.add(websocket)
             count = len(self._clients)
         log.info(f"WS client connected: {peer} — {count} total")
@@ -784,35 +873,103 @@ class SyncServer:
 
     # ── HTTP request handler ─────────────────────────────────────────────────
 
+    def _is_allowed_ws_origin(self, request) -> bool:
+        origin = request.headers.get("Origin")
+        if not origin:
+            return True  # non-browser client
+        try:
+            origin_host = urlparse(origin).netloc.lower()
+        except Exception:
+            return False
+        if not origin_host:
+            return False
+        req_host = (request.headers.get("Host") or "").lower()
+        if req_host and origin_host == req_host:
+            return True
+        if _tunnel_url:
+            tunnel_host = urlparse(_tunnel_url).netloc.lower()
+            if tunnel_host and origin_host == tunnel_host:
+                return True
+        return False
+
     def _process_request(self, connection, request):
         from http import HTTPStatus
         from websockets.http11 import Response
         from websockets.datastructures import Headers
 
+        method = getattr(request, "method", "GET").upper()
+        if method not in ("GET", "HEAD"):
+            body = b"Method Not Allowed"
+            headers = Headers([
+                ("Content-Type",           "text/plain; charset=utf-8"),
+                ("Content-Length",         str(len(body))),
+                ("Allow",                  "GET, HEAD"),
+                ("Cache-Control",          "no-store"),
+                ("X-Content-Type-Options", "nosniff"),
+                ("Referrer-Policy",        "no-referrer"),
+            ])
+            return Response(HTTPStatus.METHOD_NOT_ALLOWED, "Method Not Allowed", headers, body)
+
         path = request.path.split("?")[0]
         if path == "/ws":
+            if not self._is_allowed_ws_origin(request):
+                log.warning(f"Rejected WS upgrade from disallowed Origin: {request.headers.get('Origin')}")
+                body = b"Forbidden"
+                headers = Headers([
+                    ("Content-Type",           "text/plain; charset=utf-8"),
+                    ("Content-Length",         str(len(body))),
+                    ("Cache-Control",          "no-store"),
+                    ("X-Content-Type-Options", "nosniff"),
+                    ("Referrer-Policy",        "no-referrer"),
+                ])
+                return Response(HTTPStatus.FORBIDDEN, "Forbidden", headers, body)
             return None  # let WebSocket upgrade proceed
 
         if path == "/state":
             snap = self._live_snapshot() or {"type": "CLEAR"}
             body = json.dumps(snap, ensure_ascii=False).encode("utf-8")
             headers = Headers([
-                ("Content-Type",                "application/json; charset=utf-8"),
-                ("Content-Length",              str(len(body))),
-                ("Cache-Control",               "no-store"),
-                ("Access-Control-Allow-Origin", "*"),
+                ("Content-Type",           "application/json; charset=utf-8"),
+                ("Content-Length",         str(len(body))),
+                ("Cache-Control",          "no-store"),
+                ("X-Content-Type-Options", "nosniff"),
+                ("Referrer-Policy",        "no-referrer"),
             ])
             return Response(HTTPStatus.OK, "OK", headers, body)
 
-        # Serve the listener HTML page for all other paths
+        if path == "/robots.txt":
+            body = b"User-agent: *\nDisallow: /\n"
+            headers = Headers([
+                ("Content-Type",           "text/plain; charset=utf-8"),
+                ("Content-Length",         str(len(body))),
+                ("Cache-Control",          "no-store"),
+                ("X-Content-Type-Options", "nosniff"),
+                ("Referrer-Policy",        "no-referrer"),
+            ])
+            return Response(HTTPStatus.OK, "OK", headers, body)
+
+        if path not in ("/", "/index.html"):
+            body = b"Not Found"
+            headers = Headers([
+                ("Content-Type",           "text/plain; charset=utf-8"),
+                ("Content-Length",         str(len(body))),
+                ("Cache-Control",          "no-store"),
+                ("X-Content-Type-Options", "nosniff"),
+                ("Referrer-Policy",        "no-referrer"),
+            ])
+            return Response(HTTPStatus.NOT_FOUND, "Not Found", headers, body)
+
         body = LISTENER_HTML.encode("utf-8")
         headers = Headers([
-            ("Content-Type",                 "text/html; charset=utf-8"),
-            ("Content-Length",               str(len(body))),
-            ("Cache-Control",                "no-store"),
-            ("Access-Control-Allow-Origin",  "*"),
-            ("Access-Control-Allow-Methods", "GET, OPTIONS"),
-            ("Accept-Ranges",                "none"),
+            ("Content-Type",            "text/html; charset=utf-8"),
+            ("Content-Length",          str(len(body))),
+            ("Cache-Control",           "no-store"),
+            ("X-Content-Type-Options",  "nosniff"),
+            ("X-Frame-Options",         "DENY"),
+            ("Referrer-Policy",         "no-referrer"),
+            ("Permissions-Policy",      "camera=(), microphone=(), geolocation=()"),
+            ("Content-Security-Policy", _LISTENER_CSP),
+            ("Accept-Ranges",           "none"),
         ])
         return Response(HTTPStatus.OK, "OK", headers, body)
 
@@ -831,14 +988,14 @@ class SyncServer:
     async def _serve(self):
         from websockets.asyncio.server import serve as ws_serve
 
-        # If the preferred port is taken by another bridge instance, grab any free port
+        # Bind strictly to localhost (127.0.0.1); cloudflared tunnels localhost -> HTTPS externally
         port = self.port
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            sock.bind(("0.0.0.0", port))
+            sock.bind(("127.0.0.1", port))
         except OSError:
-            sock.bind(("0.0.0.0", 0))
+            sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
             log.warning(f"Port {self.port} busy, using {port} instead")
             self.port = port
@@ -847,11 +1004,15 @@ class SyncServer:
         try:
             async with ws_serve(
                 self._ws_handler,
-                "0.0.0.0",
+                "127.0.0.1",
                 port,
                 process_request=self._process_request,
+                max_size=4096,
+                max_queue=16,
+                ping_interval=30,
+                ping_timeout=20,
             ):
-                log.info(f"WS+HTTP server started on port {port}")
+                log.info(f"WS+HTTP server started on 127.0.0.1:{port}")
                 await asyncio.Future()
         except Exception as e:
             log.error(f"WS server failed: {e}")
@@ -859,6 +1020,33 @@ class SyncServer:
 # ── Cloudflare Quick Tunnel ───────────────────────────────────────────────────
 
 _cf_process = None
+
+
+def _drain_pipe(pipe):
+    try:
+        for _ in pipe:
+            pass
+    except Exception:
+        pass
+
+
+def stop_cloudflare_tunnel():
+    """Stop any running cloudflared process and clear cached tunnel URL state."""
+    global _cf_process, _tunnel_url
+    proc = _cf_process
+    _cf_process = None
+    _tunnel_url = None
+    if proc is not None:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    try:
+        if os.path.exists(TUNNEL_URL_FILE):
+            os.remove(TUNNEL_URL_FILE)
+    except Exception:
+        pass
+
 
 def _find_cloudflared() -> str:
     for candidate in (
@@ -899,7 +1087,7 @@ def start_cloudflare_tunnel(port: int) -> str | None:
             _cf_process = None
 
         proc = subprocess.Popen(
-            [cf, "tunnel", "--url", f"http://localhost:{port}", "--no-autoupdate"],
+            [cf, "tunnel", "--url", f"http://127.0.0.1:{port}", "--no-autoupdate"],
             stdin=subprocess.DEVNULL,   # CRITICAL: do not inherit native messaging pipe
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -925,7 +1113,8 @@ def start_cloudflare_tunnel(port: int) -> str | None:
                 log.info(f"Cloudflare tunnel: {url}")
                 save_tunnel_url(url)
                 threading.Thread(
-                    target=lambda: [proc.stdout.readline() for _ in iter(lambda: proc.poll() is not None, True)],
+                    target=_drain_pipe,
+                    args=(proc.stdout,),
                     daemon=True,
                 ).start()
                 return url
@@ -1050,6 +1239,7 @@ class DiscordRPC:
             return bool(self._live_cache.get(vid, False))
 
     def _ensure_live_check(self, vid: str | None):
+        vid = _validate_video_id(vid)
         if not vid:
             return
         with self._live_cache_lock:
@@ -1068,7 +1258,7 @@ class DiscordRPC:
                     headers={"User-Agent": "Mozilla/5.0"},
                 )
                 with urllib.request.urlopen(req, timeout=6) as r:
-                    html = r.read().decode("utf-8", "ignore")
+                    html = r.read(2 * 1024 * 1024).decode("utf-8", "ignore")
                 found = '"isLiveNow":true' in html
             except Exception as e:
                 log.debug(f"YouTube live check failed for {vid}: {e}")
@@ -1078,7 +1268,7 @@ class DiscordRPC:
                     self._live_cache[vid] = found
             if found:
                 log.info(f"Detected live broadcast via YouTube metadata: {vid}")
-                cur_vid = self._last_data.get("videoId") or _extract_video_id(self._last_data.get("songUrl", ""))
+                cur_vid = _validate_video_id(self._last_data.get("videoId")) or _extract_video_id(self._last_data.get("songUrl", ""))
                 if cur_vid == vid:
                     self.update(broadcast=True)
 
@@ -1205,27 +1395,27 @@ class DiscordRPC:
                 if not data:
                     return
 
-            title       = (data.get("title")  or "Unknown Song")[:128]
-            artist      = (data.get("artist") or "")[:128]
-            album       = (data.get("album")  or "")[:128]
-            artwork     = data.get("artworkUrl") or None
-            song_url    = data.get("songUrl") or "https://music.youtube.com"
-            vid         = data.get("videoId") or _extract_video_id(song_url)
-            source      = data.get("source") or ("youtube" if "www.youtube.com" in song_url else "ytmusic")
+            title        = _clean_text(data.get("title"), 128) or "Unknown Song"
+            artist       = _clean_text(data.get("artist"), 128)
+            album        = _clean_text(data.get("album"), 128)
+            artwork      = _is_safe_artwork_url(data.get("artworkUrl"))
+            song_url     = str(data.get("songUrl") or "https://music.youtube.com")
+            vid          = _validate_video_id(data.get("videoId")) or _extract_video_id(song_url)
+            source       = "youtube" if data.get("source") == "youtube" or (not data.get("source") and "www.youtube.com" in song_url) else "ytmusic"
             if vid:
                 base_host = "https://www.youtube.com" if source == "youtube" else "https://music.youtube.com"
                 clean_url = f"{base_host}/watch?v={vid}"
             else:
                 clean_url = _clean_ytm_url(song_url)
             self._ensure_live_check(vid)
-            is_live     = bool(data.get("isLive", False)) or self._is_cached_live(vid)
-            raw_cur     = float(data.get("currentTime", 0) or 0)
-            exp_behind  = data.get("explicitBehindLive")
-            exp_behind_f = float(exp_behind) if exp_behind is not None else None
-            rate        = float(data.get("playbackRate", 1.0) or 1.0)
+            is_live      = bool(data.get("isLive", False)) or self._is_cached_live(vid)
+            raw_cur      = _safe_float(data.get("currentTime"), 0.0, 0.0, 864000.0)
+            exp_behind   = data.get("explicitBehindLive")
+            exp_behind_f = _safe_float(exp_behind, 0.0, 0.0, 864000.0) if exp_behind is not None else None
+            rate         = _safe_float(data.get("playbackRate"), 1.0, 0.25, 4.0)
             if rate <= 0 or rate > 4:
                 rate = 1.0
-            paused      = bool(data.get("paused", False))
+            paused       = bool(data.get("paused", False))
 
             if is_live:
                 live_key = vid or title
@@ -1240,7 +1430,7 @@ class DiscordRPC:
                 behind_live = 0.0
                 dvr_window  = 0
                 cur_float   = raw_cur
-                dur         = int(float(data.get("duration", 0) or 0))
+                dur         = int(_safe_float(data.get("duration"), 0.0, 0.0, 864000.0))
             cur_int     = int(cur_float)
 
             self._sync_listened_clock(paused)
@@ -1363,6 +1553,49 @@ def reconnect_loop(rpc: DiscordRPC, stop: threading.Event):
             log.info("Reconnect attempt\u2026")
             rpc.connect()
 
+# ── Master / Slave UDP IPC authentication ────────────────────────────────────
+
+_ALLOWED_UDP_MSG_TYPES = {"UPDATE", "CLEAR", "TUNNEL_ON", "TUNNEL_OFF"}
+
+
+def _write_ipc_token(token: str):
+    try:
+        with open(IPC_TOKEN_FILE, "w", encoding="utf-8") as f:
+            f.write(token)
+        try:
+            os.chmod(IPC_TOKEN_FILE, 0o600)
+        except OSError:
+            pass
+    except Exception as e:
+        log.warning(f"Could not write IPC token file: {e}")
+
+
+def _read_ipc_token() -> str:
+    try:
+        with open(IPC_TOKEN_FILE, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
+def _parse_verified_udp_packet(raw_bytes: bytes, addr, expected_token: str) -> dict | None:
+    if not addr or addr[0] != "127.0.0.1" or not expected_token:
+        return None
+    try:
+        pkt = json.loads(raw_bytes.decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(pkt, dict):
+        return None
+    tok = str(pkt.get("token", ""))
+    if not hmac.compare_digest(tok, expected_token):
+        return None
+    inner = pkt.get("msg")
+    if not isinstance(inner, dict) or inner.get("type") not in _ALLOWED_UDP_MSG_TYPES:
+        return None
+    return inner
+
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def main():
@@ -1394,8 +1627,11 @@ def main():
 
     rpc = None
     stop_event = threading.Event()
+    ipc_token = ""
     if is_master:
         log.info(f"Bridge starting as MASTER \u2014 client_id={CLIENT_ID}")
+        ipc_token = secrets.token_hex(32)
+        _write_ipc_token(ipc_token)
         rpc = DiscordRPC(CLIENT_ID)
         rpc.connect()
 
@@ -1409,8 +1645,11 @@ def main():
         def udp_listener():
             while True:
                 try:
-                    data, _ = udp_sock.recvfrom(65535)
-                    msg = json.loads(data.decode("utf-8"))
+                    data, addr = udp_sock.recvfrom(65535)
+                    msg = _parse_verified_udp_packet(data, addr, ipc_token)
+                    if msg is None:
+                        log.warning(f"Ignored unauthenticated/invalid UDP packet from {addr}")
+                        continue
                     handle_msg(msg)
                 except Exception as e:
                     log.error(f"UDP error: {e}")
@@ -1422,14 +1661,24 @@ def main():
 
     def start_tunnel():
         global _tunnel_url
+        if not _listen_along_enabled:
+            return
         time.sleep(1)
+        if not _listen_along_enabled:
+            return
         actual_port = _sync_server.port
         existing = load_saved_tunnel_url()
+        if not _listen_along_enabled:
+            return
         if existing:
             _tunnel_url = existing
             return
         log.info(f"Starting new Cloudflare tunnel on port {actual_port}\u2026")
-        _tunnel_url = start_cloudflare_tunnel(actual_port)
+        url = start_cloudflare_tunnel(actual_port)
+        if not _listen_along_enabled:
+            stop_cloudflare_tunnel()
+            return
+        _tunnel_url = url
         if not _tunnel_url:
             log.info("Cloudflare tunnel unavailable")
 
@@ -1440,11 +1689,7 @@ def main():
         log.info("Shutting down\u2026")
         if is_master:
             stop_event.set()
-            try:
-                if _cf_process is not None:
-                    _cf_process.kill()
-            except Exception:
-                pass
+            stop_cloudflare_tunnel()
             try:
                 if rpc:
                     rpc.clear()
@@ -1474,6 +1719,7 @@ def main():
                 rpc.update()
         elif mtype == "TUNNEL_OFF":
             _listen_along_enabled = False
+            stop_cloudflare_tunnel()
             if _sync_server is not None:
                 _sync_server.broadcast({"type": "CLEAR"})
             if rpc:
@@ -1490,7 +1736,7 @@ def main():
             log.info(f"Received msg type={msg.get('type')} from stdin")
 
             if msg.get("type") == "PING":
-                send_message({"type": "PONG", "tunnelUrl": _tunnel_url if is_master else "forwarded"})
+                send_message({"type": "PONG", "tunnelUrl": _tunnel_url if (is_master and _listen_along_enabled) else "forwarded"})
                 continue
 
             if is_master:
@@ -1498,9 +1744,12 @@ def main():
                 send_message({"type": "OK"})
             else:
                 try:
-                    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                    s.sendto(json.dumps(msg).encode("utf-8"), ("127.0.0.1", SYNC_PORT))
-                    s.close()
+                    tok = _read_ipc_token()
+                    if tok:
+                        envelope = {"token": tok, "msg": msg}
+                        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                        s.sendto(json.dumps(envelope).encode("utf-8"), ("127.0.0.1", SYNC_PORT))
+                        s.close()
                 except Exception as e:
                     log.error(f"Failed to forward msg: {e}")
                 send_message({"type": "OK"})

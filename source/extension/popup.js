@@ -1,5 +1,19 @@
-const _br = (typeof browser !== 'undefined' ? browser : chrome);
+const _br = (typeof browser !== "undefined" ? browser : chrome);
 "use strict";
+
+const SAFE_ARTWORK_HOSTS = ["ytimg.com", "googleusercontent.com", "ggpht.com", "gstatic.com"];
+
+function isSafeArtworkUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string" || rawUrl.length > 512) return false;
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "https:") return false;
+    const h = u.hostname.toLowerCase();
+    return SAFE_ARTWORK_HOSTS.some((d) => h === d || h.endsWith("." + d));
+  } catch (_) {
+    return false;
+  }
+}
 
 // ── DOM refs ──────────────────────────────────────────────────────────────────
 const root      = document.getElementById("root");
@@ -49,7 +63,8 @@ function clearRoot() {
 
 // ── State ─────────────────────────────────────────────────────────────────────
 let snapshot = null, snapshotAt = 0, manuallyClear = false, rafId = null;
-let settings = { listenAlong: true };
+let bridgeConnected = true, bridgeError = null;
+let settings = { listenAlong: true, youtubeEnabled: false };
 let showSettings = false;
 
 function liveTime() {
@@ -59,10 +74,53 @@ function liveTime() {
                   snapshot.duration || 9999);
 }
 
+function retryBridgeConnection(btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Retrying…";
+  }
+  try {
+    _br.runtime.sendMessage({ type: "POPUP_RECONNECT" }, () => {
+      if (_br.runtime.lastError) {}
+    });
+  } catch (_) {}
+  setTimeout(poll, 600);
+}
+
+function makeBridgeNotice(compact) {
+  if (compact) {
+    const banner = el("div", "bridge-banner");
+    const txt = el("div", "bridge-banner-text", "Companion app not detected — Discord RPC inactive");
+    const retryBtn = el("button", "btn-retry", "Retry");
+    retryBtn.addEventListener("click", () => retryBridgeConnection(retryBtn));
+    banner.appendChild(txt);
+    banner.appendChild(retryBtn);
+    return banner;
+  }
+
+  const card = el("div", "bridge-card");
+  card.appendChild(el("div", "bridge-card-icon", "\uD83D\uDD0C"));
+  card.appendChild(el("div", "bridge-card-title", "Companion App Required"));
+  card.appendChild(el(
+    "div",
+    "bridge-card-desc",
+    "This extension communicates with Discord desktop Rich Presence over local Native Messaging using the desktop companion bridge."
+  ));
+  const retryBtn = el("button", "btn-retry", "Retry Connection");
+  retryBtn.addEventListener("click", () => retryBridgeConnection(retryBtn));
+  card.appendChild(retryBtn);
+  card.appendChild(el(
+    "div",
+    "bridge-card-hint",
+    "Install and launch the companion app, then open YouTube Music and play a track."
+  ));
+  return card;
+}
+
 // ── Settings panel ────────────────────────────────────────────────────────────
 function renderSettings() {
   clearRoot();
-  dot.className      = "dot";
+  dot.className      = bridgeConnected ? "dot" : "dot warn";
   hdrSub.textContent = "Settings";
 
   const panel = el("div", "settings-panel");
@@ -75,7 +133,7 @@ function renderSettings() {
   const tog = el("label", "toggle");
   const inp = document.createElement("input");
   inp.type = "checkbox";
-  inp.checked = settings.listenAlong;
+  inp.checked = Boolean(settings.listenAlong);
   inp.addEventListener("change", () => {
     settings.listenAlong = inp.checked;
     _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_ALONG", value: inp.checked });
@@ -87,36 +145,27 @@ function renderSettings() {
   row.appendChild(tog);
   panel.appendChild(row);
 
-  const row2 = document.createElement("div");
-  row2.className = "setting-row";
-  
-  const textCol2 = document.createElement("div");
-  const name2 = document.createElement("div");
-  name2.className = "setting-name";
-  name2.textContent = "YouTube.com Support";
-  const desc2 = document.createElement("div");
-  desc2.className = "setting-desc";
-  desc2.textContent = "Enable Rich Presence on regular YouTube videos";
-  textCol2.appendChild(name2);
-  textCol2.appendChild(desc2);
-  
-  const label2 = document.createElement("label");
-  label2.className = "toggle";
+  // YouTube.com Support toggle
+  const row2 = el("div", "setting-row");
+  const textCol2 = el("div");
+  textCol2.appendChild(el("div", "setting-name", "YouTube.com Support"));
+  textCol2.appendChild(el("div", "setting-desc", "Enable Rich Presence on regular YouTube videos"));
+
+  const label2 = el("label", "toggle");
   const cb2 = document.createElement("input");
   cb2.type = "checkbox";
-  cb2.checked = settings.youtubeEnabled || false;
-  cb2.addEventListener("change", (e) => {
-    _br.runtime.sendMessage({ type: "POPUP_SET_YOUTUBE", value: e.target.checked });
+  cb2.checked = Boolean(settings.youtubeEnabled);
+  cb2.addEventListener("change", () => {
+    settings.youtubeEnabled = cb2.checked;
+    _br.runtime.sendMessage({ type: "POPUP_SET_YOUTUBE", value: cb2.checked });
   });
-  const sl2 = document.createElement("div");
-  sl2.className = "slider";
+  const sl2 = el("span", "slider");
   label2.appendChild(cb2);
   label2.appendChild(sl2);
-  
+
   row2.appendChild(textCol2);
   row2.appendChild(label2);
   panel.appendChild(row2);
-
 
   const backBtn = el("button", "ctrl-btn ctrl-small", "\u2190 Back");
   backBtn.style.marginTop = "10px";
@@ -144,17 +193,26 @@ function makeGearBtn() {
 // ── Render: empty ─────────────────────────────────────────────────────────────
 function renderEmpty(cleared) {
   cancelAnimationFrame(rafId);
-  dot.className         = "dot off";
-  hdrSub.textContent    = "Not playing";
-  footerTxt.textContent = "Idle";
   clearRoot();
-  const wrap = el("div", "empty");
-  wrap.appendChild(el("div", "empty-icon", "\uD83C\uDFB5"));
-  wrap.appendChild(el("div", null, "No song playing"));
-  const hint = el("div", null, "Open YouTube Music and play a track");
-  hint.style.marginTop = "5px"; hint.style.fontSize = "10px"; hint.style.color = "#333";
-  wrap.appendChild(hint);
-  root.appendChild(wrap);
+
+  if (!bridgeConnected) {
+    dot.className         = "dot warn";
+    hdrSub.textContent    = "Companion app required";
+    footerTxt.textContent = "Bridge disconnected";
+    root.appendChild(makeBridgeNotice(false));
+  } else {
+    dot.className         = "dot off";
+    hdrSub.textContent    = "Not playing";
+    footerTxt.textContent = "Idle";
+    const wrap = el("div", "empty");
+    wrap.appendChild(el("div", "empty-icon", "\uD83C\uDFB5"));
+    wrap.appendChild(el("div", null, "No song playing"));
+    const hint = el("div", null, "Open YouTube Music and play a track");
+    hint.style.marginTop = "5px"; hint.style.fontSize = "10px"; hint.style.color = "#555";
+    wrap.appendChild(hint);
+    root.appendChild(wrap);
+  }
+
   const ctrl = el("div", "controls");
   if (cleared) {
     const btn = el("button", "ctrl-btn ctrl-small", "\u25B6 Resume RPC");
@@ -165,37 +223,54 @@ function renderEmpty(cleared) {
     });
     ctrl.appendChild(btn);
   }
+  ctrl.appendChild(el("div", "ctrl-spacer"));
   ctrl.appendChild(makeGearBtn());
   root.appendChild(ctrl);
 }
 
 // ── Render: error ─────────────────────────────────────────────────────────────
 function renderError() {
-  dot.className      = "dot off";
-  hdrSub.textContent = "Bridge not connected";
+  cancelAnimationFrame(rafId);
+  dot.className         = "dot off";
+  hdrSub.textContent    = "Extension disconnected";
+  footerTxt.textContent = "Unavailable";
   clearRoot();
   const wrap = el("div", "empty");
   wrap.appendChild(el("div", "empty-icon", "\u26A0\uFE0F"));
-  wrap.appendChild(el("div", null, "Native bridge not connected"));
-  const hint = el("div", null, "Check ytm_bridge.log and ensure config.json has your Discord App ID");
-  hint.style.marginTop = "5px"; hint.style.fontSize = "10px"; hint.style.color = "#333";
+  wrap.appendChild(el("div", null, "Background service unavailable"));
+  const hint = el("div", null, "Reload the extension or click Retry below");
+  hint.style.marginTop = "5px"; hint.style.fontSize = "10px"; hint.style.color = "#555";
   wrap.appendChild(hint);
   root.appendChild(wrap);
   const ctrl = el("div", "controls");
+  const retryBtn = el("button", "btn-retry", "Retry");
+  retryBtn.addEventListener("click", () => retryBridgeConnection(retryBtn));
+  ctrl.appendChild(retryBtn);
+  ctrl.appendChild(el("div", "ctrl-spacer"));
   ctrl.appendChild(makeGearBtn());
   root.appendChild(ctrl);
 }
 
 // ── Render: player ────────────────────────────────────────────────────────────
 function renderPlayer(state, cleared) {
-  dot.className         = state.paused ? "dot" : "dot on";
-  hdrSub.textContent    = state.paused ? "Paused" : "Listening";
-  footerTxt.textContent = cleared ? "RPC stopped" : (state.paused ? "Paused" : "Active");
+  if (!bridgeConnected) {
+    dot.className         = "dot warn";
+    hdrSub.textContent    = state.paused ? "Paused (No bridge)" : "Playing (No bridge)";
+    footerTxt.textContent = "Bridge disconnected";
+  } else {
+    dot.className         = state.paused ? "dot" : "dot on";
+    hdrSub.textContent    = state.paused ? "Paused" : "Listening";
+    footerTxt.textContent = cleared ? "RPC stopped" : (state.paused ? "Paused" : "Active");
+  }
   clearRoot();
+
+  if (!bridgeConnected) {
+    root.appendChild(makeBridgeNotice(true));
+  }
 
   // Art
   const artWrap = el("div", "art-wrap");
-  if (state.artworkUrl) {
+  if (isSafeArtworkUrl(state.artworkUrl)) {
     const img = document.createElement("img");
     img.className = "art"; img.alt = "art";
     img.setAttribute("src", state.artworkUrl);
@@ -244,7 +319,8 @@ function renderPlayer(state, cleared) {
   ctrl.appendChild(btnPrev); ctrl.appendChild(btnPlay); ctrl.appendChild(btnNext);
   ctrl.appendChild(el("div", "ctrl-spacer"));
   if (state.songUrl) {
-    const btnOpen = el("button", "ctrl-btn ctrl-small"); btnOpen.title = "Open in YouTube Music";
+    const btnOpen = el("button", "ctrl-btn ctrl-small");
+    btnOpen.title = state.source === "youtube" ? "Open in YouTube" : "Open in YouTube Music";
     btnOpen.appendChild(makeSVG("link", 14));
     btnOpen.appendChild(document.createTextNode(" Open"));
     btnOpen.addEventListener("click", () => _br.runtime.sendMessage({ type: "POPUP_OPEN_TAB" }));
@@ -262,7 +338,6 @@ function renderPlayer(state, cleared) {
       manuallyClear = true;
       _br.runtime.sendMessage({ type: "POPUP_CLEAR" });
     }
-    // Re-render immediately with flipped cleared state — no waiting for 3s poll
     redraw();
   });
   ctrl.appendChild(btnRpc);
@@ -328,20 +403,31 @@ function poll() {
         renderError();
         return;
       }
-      const state = resp.state, mc = resp.manuallyClear;
+      const state = resp.state, mc = Boolean(resp.manuallyClear);
+      const prevBridge = bridgeConnected;
+      const prevMc = manuallyClear;
       if (resp.settings) settings = Object.assign(settings, resp.settings);
+      bridgeConnected = Boolean(resp.bridgeConnected);
+      bridgeError = resp.bridgeError || null;
       manuallyClear = mc;
+      const bridgeChanged = prevBridge !== bridgeConnected || prevMc !== mc;
+
       if (state && state.type === "STATE") {
-        const changed = !snapshot || snapshot.title !== state.title ||
-          snapshot.artist !== state.artist || snapshot.paused !== state.paused;
-        snapshot = state; snapshotAt = Date.now();
+        const changed = bridgeChanged || !snapshot ||
+          snapshot.title !== state.title ||
+          snapshot.artist !== state.artist ||
+          snapshot.album !== state.album ||
+          snapshot.paused !== state.paused ||
+          Boolean(snapshot.isLive) !== Boolean(state.isLive);
+        snapshot = state;
+        snapshotAt = Date.now();
         if (changed && !showSettings) renderPlayer(state, mc);
       } else {
         snapshot = null;
         if (!showSettings) renderEmpty(mc);
       }
     });
-  } catch(e) {
+  } catch (e) {
     renderError();
   }
 }

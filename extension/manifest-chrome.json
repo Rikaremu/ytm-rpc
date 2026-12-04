@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube Music Discord RPC",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Show your YouTube Music track on Discord Rich Presence with listen-along support",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmHmzkqvCk5cyVwzhfdqnifwkX0lv+DaP1+tNkpBb+tkbgnN4PgJ8OWMwzmj1LAbchgJQxPGbfhYg+aHs0oxGAFx+ULHtsv8X92iS2y6BE9UpgKrCNwdVnjv6WWwcwXS06VS8iGHfb5cpDYZi+1rSRS6nDeVid1mEBhTvK0Z06VMZqfGZGh8oDO0LDvlaNbYKFxgCxH+6z4VW50P4UgFqGXVAj5+zLKoAviaDOmmYNu35oI226/gRlkfmwiw+zeUCCsV/z+bC5IPB2o5twauemi9s/p5oAGzJYm2fZUV8Y2SmWVTYTjEP6DatIQq+ib15+BhLJXPRwCaPcFUjx/RimwIDAQAB",
   "permissions": [
@@ -9,7 +9,8 @@
     "storage"
   ],
   "host_permissions": [
-    "*://*.youtube.com/*"
+    "*://music.youtube.com/*",
+    "*://www.youtube.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -27,9 +28,17 @@
   "action": {
     "default_popup": "popup.html",
     "default_title": "YouTube Music RPC",
-    "default_icon": "icon.png"
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
   "icons": {
-    "128": "icon.png"
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
   }
 }

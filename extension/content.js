@@ -252,7 +252,7 @@
   function sendUpdate(force = false) {
     const state = getState();
     if (state.type === "AD_PLAYING") {
-      // Ignore host ads so they never hijack Discord RPC or broadcast fake durations
+      // Ignore host ads so they do not overwrite Discord RPC or broadcast ad durations
       return;
     }
     if (state.type === "EMPTY") {
@@ -353,7 +353,7 @@
     }
     if (msg.type === "SEEK") {
       const video = getPrimaryVideo();
-      if (video && typeof msg.time === "number") {
+      if (video && typeof msg.time === "number" && Number.isFinite(msg.time) && msg.time >= 0) {
         video.currentTime = msg.time;
       }
       setTimeout(() => sendUpdate(true), 100);

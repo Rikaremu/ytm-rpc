@@ -1,44 +1,93 @@
-const _br = (typeof browser !== 'undefined' ? browser : chrome);
+const _br = (typeof browser !== "undefined" ? browser : chrome);
+
+const YTM_TAB_URLS = ["*://music.youtube.com/*", "*://www.youtube.com/*"];
 
 let port = null;
 let currentState = null;
 let activeTabId = null;
 let rpcStopped = false;
+let bridgeConnected = false;
+let bridgeError = null;
+let reconnectDelay = 5000;
+let reconnectTimer = null;
 
 // Persisted settings
 let settings = { listenAlong: true, youtubeEnabled: false };
 
 _br.storage.local.get("settings", (r) => {
+  if (_br.runtime.lastError) return;
   if (r && r.settings) settings = Object.assign(settings, r.settings);
-  // Apply initial tunnel state to bridge if disabled
-  if (!settings.listenAlong) {
+  if (!settings.listenAlong && bridgeConnected) {
     postToNative({ type: "TUNNEL_OFF" });
   }
 });
 
 function saveSettings() {
   _br.storage.local.set({ settings });
-  // Notify all tabs
-  _br.tabs.query({}, (tabs) => {
-    for (let tab of tabs) {
-      if (tab.url && (tab.url.includes("music.youtube.com") || tab.url.includes("youtube.com"))) {
-        _br.tabs.sendMessage(tab.id, { type: "SETTINGS_UPDATED", settings }, () => {
-          if (_br.runtime.lastError) {} // ignore
-        });
-      }
+  _br.tabs.query({ url: YTM_TAB_URLS }, (tabs) => {
+    if (_br.runtime.lastError || !tabs) return;
+    for (const tab of tabs) {
+      _br.tabs.sendMessage(tab.id, { type: "SETTINGS_UPDATED", settings }, () => {
+        if (_br.runtime.lastError) {} // ignore tabs without active content script
+      });
     }
   });
 }
 
+function scheduleReconnect() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  const delay = reconnectDelay;
+  reconnectDelay = delay < 15000 ? 15000 : 30000;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectNative();
+  }, delay);
+}
+
 function connectNative() {
   if (port) return;
-  port = _br.runtime.connectNative("ytm_rpc_host");
-  port.onMessage.addListener((msg) => {
-    // console.log("Native msg:", msg);
-  });
-  port.onDisconnect.addListener(() => {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  try {
+    port = _br.runtime.connectNative("ytm_rpc_host");
+  } catch (e) {
     port = null;
-    setTimeout(connectNative, 5000);
+    bridgeConnected = false;
+    bridgeError = (e && e.message) || "Companion app not connected";
+    scheduleReconnect();
+    return;
+  }
+
+  port.onMessage.addListener((msg) => {
+    if (!msg) return;
+    if (msg.type === "READY" || msg.type === "OK" || msg.type === "PONG") {
+      bridgeConnected = true;
+      bridgeError = null;
+      reconnectDelay = 5000;
+    }
+    if (msg.type === "READY") {
+      if (!settings.listenAlong) {
+        postToNative({ type: "TUNNEL_OFF" });
+      }
+      if (currentState && !rpcStopped) {
+        postToNative({ type: "UPDATE", data: currentState });
+      }
+    } else if (msg.type === "ERROR" && msg.message) {
+      bridgeError = msg.message;
+    }
+  });
+
+  port.onDisconnect.addListener(() => {
+    const err = _br.runtime.lastError;
+    bridgeConnected = false;
+    bridgeError = (err && err.message) || "Companion app not connected";
+    port = null;
+    scheduleReconnect();
   });
 }
 
@@ -48,7 +97,10 @@ function postToNative(msg) {
     try {
       port.postMessage(msg);
     } catch (e) {
+      bridgeConnected = false;
+      bridgeError = (e && e.message) || "Companion app not connected";
       port = null;
+      scheduleReconnect();
     }
   }
 }
@@ -56,10 +108,11 @@ function postToNative(msg) {
 connectNative();
 
 function fallbackSendToYTM(msg) {
-  _br.tabs.query({ url: "*://*.youtube.com/*" }, (tabs) => {
-    let ytmTabs = tabs.filter(t => t.url.includes("music.youtube.com"));
-    let ytTabs = tabs.filter(t => !t.url.includes("music.youtube.com"));
-    let target = ytmTabs.length > 0 ? ytmTabs[0] : (ytTabs.length > 0 ? ytTabs[0] : null);
+  _br.tabs.query({ url: YTM_TAB_URLS }, (tabs) => {
+    if (_br.runtime.lastError || !tabs) return;
+    const ytmTabs = tabs.filter((t) => t.url && t.url.includes("music.youtube.com"));
+    const ytTabs = tabs.filter((t) => t.url && !t.url.includes("music.youtube.com"));
+    const target = ytmTabs.length > 0 ? ytmTabs[0] : (ytTabs.length > 0 ? ytTabs[0] : null);
     if (target) {
       _br.tabs.sendMessage(target.id, msg, () => {
         if (_br.runtime.lastError) {} // ignore
@@ -76,7 +129,9 @@ function sendToYTM(msg) {
         fallbackSendToYTM(msg);
       } else {
         _br.tabs.sendMessage(activeTabId, msg, () => {
-          if (_br.runtime.lastError) {}
+          if (_br.runtime.lastError) {
+            fallbackSendToYTM(msg);
+          }
         });
       }
     });
@@ -85,44 +140,82 @@ function sendToYTM(msg) {
   }
 }
 
+function isAllowedYouTubeUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  try {
+    const u = new URL(rawUrl);
+    return (
+      u.protocol === "https:" &&
+      (u.hostname === "music.youtube.com" || u.hostname === "www.youtube.com")
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
 _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!sender || sender.id !== _br.runtime.id) return;
+  if (!msg || typeof msg.type !== "string") return;
+
   if (msg.type === "GET_SETTINGS") {
     sendResponse(settings);
     return true;
   }
-  
+
   if (msg.type === "UPDATE") {
+    if (!sender.tab || !isAllowedYouTubeUrl(sender.tab.url)) return;
     currentState = msg.data;
-    if (sender && sender.tab) activeTabId = sender.tab.id;
+    activeTabId = sender.tab.id;
     if (!rpcStopped) postToNative({ type: "UPDATE", data: msg.data });
     sendResponse({ ok: true });
     return true;
   }
-  
+
   if (msg.type === "CLEAR") {
+    if (!sender.tab || !isAllowedYouTubeUrl(sender.tab.url)) return;
     currentState = null;
-    postToNative({ type: "CLEAR" });
+    if (bridgeConnected || port) {
+      postToNative({ type: "CLEAR" });
+    }
     sendResponse({ ok: true });
     return true;
   }
-  
-  // Popup requests
+
+  // Popup-only requests (reject calls originating from content script tabs)
+  if (sender.tab) return;
+
   if (msg.type === "POPUP_GET_STATE") {
-    if (currentState) {
-      sendResponse({ state: currentState, settings, manuallyClear: rpcStopped });
-    } else {
-      sendResponse({ state: null, settings, manuallyClear: rpcStopped });
-    }
+    sendResponse({
+      state: currentState || null,
+      settings,
+      manuallyClear: rpcStopped,
+      bridgeConnected,
+      bridgeError,
+    });
     return true;
   }
-  
+
+  if (msg.type === "POPUP_RECONNECT") {
+    reconnectDelay = 5000;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    connectNative();
+    if (port) {
+      postToNative({ type: "PING" });
+    }
+    sendResponse({ ok: true });
+    return true;
+  }
+
   if (msg.type === "POPUP_CLEAR") {
     rpcStopped = true;
     postToNative({ type: "CLEAR" });
     sendResponse({ ok: true });
     return true;
   }
-  
+
   if (msg.type === "POPUP_RESUME") {
     rpcStopped = false;
     if (currentState) postToNative({ type: "UPDATE", data: currentState });
@@ -131,27 +224,47 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "POPUP_SET_LISTEN_ALONG") {
-    settings.listenAlong = msg.value;
+    settings.listenAlong = Boolean(msg.value);
     saveSettings();
-    postToNative({ type: msg.value ? "TUNNEL_ON" : "TUNNEL_OFF" });
+    postToNative({ type: settings.listenAlong ? "TUNNEL_ON" : "TUNNEL_OFF" });
     sendResponse({ ok: true });
     return true;
   }
-  
+
   if (msg.type === "POPUP_SET_YOUTUBE") {
-    settings.youtubeEnabled = msg.value;
+    settings.youtubeEnabled = Boolean(msg.value);
     saveSettings();
     sendResponse({ ok: true });
     return true;
   }
 
   // Player controls from popup
-  if (msg.type === "POPUP_PLAYPAUSE")  { sendToYTM({ type: "PLAYPAUSE" }); sendResponse({ ok: true }); return true; }
-  if (msg.type === "POPUP_NEXT")       { sendToYTM({ type: "NEXT" });      sendResponse({ ok: true }); return true; }
-  if (msg.type === "POPUP_PREV")       { sendToYTM({ type: "PREV" });      sendResponse({ ok: true }); return true; }
-  if (msg.type === "POPUP_SEEK")       { sendToYTM({ type: "SEEK", time: msg.time }); sendResponse({ ok: true }); return true; }
-  if (msg.type === "POPUP_OPEN_TAB")   {
-    if (currentState && currentState.songUrl) _br.tabs.create({ url: currentState.songUrl });
+  if (msg.type === "POPUP_PLAYPAUSE") {
+    sendToYTM({ type: "PLAYPAUSE" });
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (msg.type === "POPUP_NEXT") {
+    sendToYTM({ type: "NEXT" });
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (msg.type === "POPUP_PREV") {
+    sendToYTM({ type: "PREV" });
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (msg.type === "POPUP_SEEK") {
+    if (typeof msg.time === "number" && Number.isFinite(msg.time) && msg.time >= 0) {
+      sendToYTM({ type: "SEEK", time: msg.time });
+    }
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (msg.type === "POPUP_OPEN_TAB") {
+    if (currentState && isAllowedYouTubeUrl(currentState.songUrl)) {
+      _br.tabs.create({ url: currentState.songUrl });
+    }
     sendResponse({ ok: true });
     return true;
   }

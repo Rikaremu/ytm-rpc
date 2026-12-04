@@ -100,9 +100,13 @@ def _resolve_chromium_ext_dir(base_path, prof, ext_id, raw_path):
         return cand
     return os.path.join(base_path, prof, "Extensions", ext_id, raw_path)
 
+_ALLOWED_EXT_NAMES = {"Rich Presence for YouTube Music", "YouTube Music Discord RPC"}
+_BROAD_HOST_PATTERNS = {"<all_urls>", "*://*/*", "http://*/*", "https://*/*"}
+
+
 def _dir_is_ytm_rpc_extension(ext_dir):
-    """Verify an on-disk Chromium extension directory is YTM-RPC by inspecting manifest.json
-    and checking that its background script connects to our native host (ytm_rpc_host)."""
+    """Verify an on-disk Chromium extension directory is YTM-RPC by checking manifest name,
+    scoped YouTube host permissions, and an explicit connectNative('ytm_rpc_host') call."""
     manifest_file = os.path.join(ext_dir, "manifest.json")
     if not os.path.isfile(manifest_file):
         return False
@@ -113,9 +117,21 @@ def _dir_is_ytm_rpc_extension(ext_dir):
         return False
     if not isinstance(manifest, dict):
         return False
+    if manifest.get("name") not in _ALLOWED_EXT_NAMES:
+        return False
     perms = manifest.get("permissions") or []
     if not isinstance(perms, list) or "nativeMessaging" not in perms:
         return False
+    host_pats = []
+    hp = manifest.get("host_permissions") or []
+    if isinstance(hp, list):
+        host_pats.extend(str(p) for p in hp)
+    host_pats.extend(str(p) for p in perms if "://" in str(p) or str(p) == "<all_urls>")
+    if any(p in _BROAD_HOST_PATTERNS for p in host_pats):
+        return False
+    if not any("music.youtube.com" in p or "youtube.com" in p for p in host_pats):
+        return False
+
     bg = manifest.get("background") or {}
     bg_files = []
     if isinstance(bg, dict):
@@ -125,14 +141,16 @@ def _dir_is_ytm_rpc_extension(ext_dir):
         scripts = bg.get("scripts")
         if isinstance(scripts, list):
             bg_files.extend(s for s in scripts if isinstance(s, str))
+    needles = (f'connectNative("{HOST_NAME}")', f"connectNative('{HOST_NAME}')")
     for rel in bg_files:
         bg_path = os.path.join(ext_dir, rel)
         if not os.path.isfile(bg_path):
             continue
         try:
             with open(bg_path, "r", encoding="utf-8", errors="ignore") as f:
-                if HOST_NAME in f.read():
-                    return True
+                src = f.read()
+            if any(n in src for n in needles):
+                return True
         except Exception:
             continue
     return False
@@ -204,6 +222,18 @@ def detect_state():
     if e: return "EXT_ONLY", exts
     return "FRESH", exts
 
+def _safe_extract_zip(zip_path, dest_dir):
+    """Extract zip entries only inside dest_dir, rejecting path-traversal (Zip Slip)."""
+    import zipfile
+    base_real = os.path.realpath(dest_dir)
+    with zipfile.ZipFile(zip_path, "r") as z:
+        for member in z.infolist():
+            target_real = os.path.realpath(os.path.join(base_real, member.filename))
+            if target_real != base_real and not target_real.startswith(base_real + os.sep):
+                raise ValueError(f"Unsafe zip member path: {member.filename!r}")
+        z.extractall(base_real)
+
+
 def do_install(log):
     log("=== Starting Installation / Repair ===")
     kill_bridge(log)
@@ -222,11 +252,9 @@ def do_install(log):
     if ext_src_ff and os.path.exists(ext_src_ff):
         shutil.copy2(ext_src_ff, os.path.join(INSTALL_DIR, EXT_XPI_NAME))
     if ext_src_chrome and os.path.exists(ext_src_chrome):
-        import zipfile
         chrome_dir = os.path.join(INSTALL_DIR, "chrome-extension")
         os.makedirs(chrome_dir, exist_ok=True)
-        with zipfile.ZipFile(ext_src_chrome, 'r') as z:
-            z.extractall(chrome_dir)
+        _safe_extract_zip(ext_src_chrome, chrome_dir)
         log("Extracted Chromium extension to " + chrome_dir)
     config_path = os.path.join(INSTALL_DIR, "config.json")
     if not os.path.exists(config_path):
@@ -267,7 +295,7 @@ def do_install(log):
         winreg.SetValueEx(k, "", 0, winreg.REG_SZ, chrome_manifest_path)
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\ytm_rpc_host") as k:
         winreg.SetValueEx(k, "", 0, winreg.REG_SZ, chrome_manifest_path)
-    log("Injected native host keys into Windows Registry (HKCU).")
+    log("Registered native host keys in Windows Registry (HKCU).")
     log("Done!")
 
 def kill_bridge(log):
