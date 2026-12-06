@@ -189,18 +189,6 @@
 
     let title = meta.title || "";
     let artist = meta.artist || "";
-    let album = meta.album || "";
-
-    // On YouTube Music, mediaSession.metadata.album is often blank (e.g. Video mode / lag).
-    // Fall back to the player bar's explicit album link (browse/MPREb_...), ignoring views/years/collab artists.
-    if (!isNormalYoutube() && !album) {
-      const albumLink = document.querySelector(
-        'ytmusic-player-bar .byline a[href*="browse/MPREb_"], ytmusic-player-bar a[href*="browse/MPREb_"]'
-      );
-      if (albumLink && albumLink.textContent) {
-        album = albumLink.textContent.trim();
-      }
-    }
 
     // On regular YouTube, artist is often empty. Try to get channel name.
     if (isNormalYoutube() && !artist) {
@@ -234,7 +222,6 @@
       type:               "STATE",
       title:              title,
       artist:             artist,
-      album:              album,
       artworkUrl,
       currentTime:        curTime,
       duration:           duration,
@@ -268,7 +255,7 @@
     }
     const sig = force || !lastSent || lastSent.type !== "STATE" ||
       lastSent.title !== state.title || lastSent.artist !== state.artist ||
-      lastSent.album !== state.album || lastSent.paused !== state.paused ||
+      lastSent.paused !== state.paused ||
       lastSent.videoId !== state.videoId || lastSent.isLive !== state.isLive ||
       lastSent.playbackRate !== state.playbackRate ||
       lastSent.explicitBehindLive !== state.explicitBehindLive ||
@@ -321,8 +308,14 @@
     });
   }
 
-  new MutationObserver(() => hookVideo())
-    .observe(document.documentElement, { childList: true, subtree: true });
+  let _hookTimer = null;
+  new MutationObserver(() => {
+    if (_hookTimer) return;
+    _hookTimer = setTimeout(() => {
+      _hookTimer = null;
+      hookVideo();
+    }, 250);
+  }).observe(document.documentElement, { childList: true, subtree: true });
   hookVideo();
   setInterval(sendUpdate, 3000);
   setTimeout(() => sendUpdate(true), 2500);

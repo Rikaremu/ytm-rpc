@@ -1,6 +1,6 @@
 # Privacy Policy — Rich Presence for YouTube Music
 
-**Effective Date:** December 4, 2026
+**Effective Date:** December 6, 2026
 
 ## 1. Overview
 
@@ -11,7 +11,7 @@ We respect your privacy. The Extension operates **locally on your device** and h
 ## 2. Information Accessed
 
 When you play media on `music.youtube.com` or `www.youtube.com`, the Extension's content script reads only active playback metadata:
-- Track or video title, artist/channel name, and album name (if available)
+- Track or video title and artist/channel name
 - Track artwork thumbnail URL
 - Video ID and clean watch URL (`?v=...`)
 - Playback state (current timestamp, duration, paused/playing status, playback speed, and livestream/DVR status)
@@ -22,7 +22,7 @@ The Extension **does not** read your browsing history, bookmarks, cookies, passw
 
 - **Local Native Messaging (`ytm_rpc_host`):** Active playback metadata is sent strictly over your browser's local Native Messaging pipe to the companion desktop application (`ytm_bridge`) installed on your own computer.
 - **Discord Rich Presence:** The local companion application forwards your active track status directly to your locally running Discord Desktop client over Discord's local IPC socket.
-- **Optional Listen Along / Watch Together (User-Controlled):** If you leave the **Listen Along** toggle enabled in the Extension's Settings, the local companion application hosts a local HTTP/WebSocket sync page (bound strictly to `127.0.0.1`) exposed via a temporary Cloudflare Quick Tunnel URL shared on your Discord Rich Presence card so friends you share it with can listen or watch in sync. Anyone with the temporary tunnel URL can view the currently synced track title, artist, album, artwork URL, and playback timestamp, and stream the video/audio directly from YouTube through YouTube's official IFrame Player API (subject to YouTube's Terms of Service). Disabling **Listen Along** immediately stops the Cloudflare Quick Tunnel process, clears cached tunnel state, and stops broadcasting.
+- **Optional Listen Along / Watch Together (Opt-In, Disabled by Default):** **Listen Along** is **disabled by default** and no Cloudflare tunnel is started unless you explicitly enable **Listen Along** in the Extension's Settings. When enabled, the local companion application hosts a local HTTP/WebSocket sync page (bound strictly to `127.0.0.1`) exposed via a temporary Cloudflare Quick Tunnel URL shared on your Discord Rich Presence card so friends you share it with can listen or watch in sync. Anyone with the temporary tunnel URL can view the currently synced track title, artist, artwork URL, and playback timestamp, and stream the video/audio directly from YouTube through YouTube's official IFrame Player API (subject to YouTube's Terms of Service). Disabling **Listen Along** immediately stops the Cloudflare Quick Tunnel process, clears cached tunnel state, and stops broadcasting.
 - **Livestream Status Check (Companion App):** To display accurate `LIVE` status on YouTube Music streams where player UI badges are hidden, the local companion application may perform an unauthenticated public HTTP GET request to `https://www.youtube.com/watch?v=<videoId>` strictly to check broadcast status metadata (`isLiveNow`). No cookies, login tokens, or account identifiers are sent by the companion app (it is a standard direct HTTPS GET from your device to YouTube).
 - **Regular YouTube Support (Opt-In):** Regular `www.youtube.com` playback tracking is **disabled by default** and only runs if you explicitly turn on **YouTube.com Support** in the Extension's Settings.
 

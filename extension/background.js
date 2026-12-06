@@ -12,13 +12,13 @@ let reconnectDelay = 5000;
 let reconnectTimer = null;
 
 // Persisted settings
-let settings = { listenAlong: true, youtubeEnabled: false };
+let settings = { listenAlong: false, youtubeEnabled: false };
 
 _br.storage.local.get("settings", (r) => {
   if (_br.runtime.lastError) return;
   if (r && r.settings) settings = Object.assign(settings, r.settings);
-  if (!settings.listenAlong && bridgeConnected) {
-    postToNative({ type: "TUNNEL_OFF" });
+  if (bridgeConnected) {
+    postToNative({ type: settings.listenAlong ? "TUNNEL_ON" : "TUNNEL_OFF" });
   }
 });
 
@@ -71,9 +71,7 @@ function connectNative() {
       reconnectDelay = 5000;
     }
     if (msg.type === "READY") {
-      if (!settings.listenAlong) {
-        postToNative({ type: "TUNNEL_OFF" });
-      }
+      postToNative({ type: settings.listenAlong ? "TUNNEL_ON" : "TUNNEL_OFF" });
       if (currentState && !rpcStopped) {
         postToNative({ type: "UPDATE", data: currentState });
       }

@@ -15,13 +15,13 @@ function isSafeArtworkUrl(rawUrl) {
   }
 }
 
-// ── DOM refs ──────────────────────────────────────────────────────────────────
+// DOM refs
 const root      = document.getElementById("root");
 const dot       = document.getElementById("dot");
 const hdrSub    = document.getElementById("hdr-sub");
 const footerTxt = document.getElementById("footer-txt");
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// Helpers
 function fmt(sec) {
   if (!isFinite(sec) || sec < 0) return "0:00";
   const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
@@ -61,10 +61,10 @@ function clearRoot() {
   while (root.firstChild) root.removeChild(root.firstChild);
 }
 
-// ── State ─────────────────────────────────────────────────────────────────────
+// State
 let snapshot = null, snapshotAt = 0, manuallyClear = false, rafId = null;
 let bridgeConnected = true, bridgeError = null;
-let settings = { listenAlong: true, youtubeEnabled: false };
+let settings = { listenAlong: false, youtubeEnabled: false };
 let showSettings = false;
 
 function liveTime() {
@@ -90,7 +90,7 @@ function retryBridgeConnection(btn) {
 function makeBridgeNotice(compact) {
   if (compact) {
     const banner = el("div", "bridge-banner");
-    const txt = el("div", "bridge-banner-text", "Companion app not detected — Discord RPC inactive");
+    const txt = el("div", "bridge-banner-text", "Companion app offline (Discord RPC inactive)");
     const retryBtn = el("button", "btn-retry", "Retry");
     retryBtn.addEventListener("click", () => retryBridgeConnection(retryBtn));
     banner.appendChild(txt);
@@ -106,18 +106,25 @@ function makeBridgeNotice(compact) {
     "bridge-card-desc",
     "This extension communicates with Discord desktop Rich Presence over local Native Messaging using the desktop companion bridge."
   ));
+  const actions = el("div", "bridge-actions");
+  const dlLink = el("a", "btn-download", "Download Companion");
+  dlLink.href = "https://github.com/Rikaremu/ytm-rpc/releases/latest";
+  dlLink.target = "_blank";
+  dlLink.rel = "noopener noreferrer";
   const retryBtn = el("button", "btn-retry", "Retry Connection");
   retryBtn.addEventListener("click", () => retryBridgeConnection(retryBtn));
-  card.appendChild(retryBtn);
+  actions.appendChild(dlLink);
+  actions.appendChild(retryBtn);
+  card.appendChild(actions);
   card.appendChild(el(
     "div",
     "bridge-card-hint",
-    "Install and launch the companion app, then open YouTube Music and play a track."
+    "Install the companion app, then open YouTube Music and play a track."
   ));
   return card;
 }
 
-// ── Settings panel ────────────────────────────────────────────────────────────
+// Settings panel
 function renderSettings() {
   clearRoot();
   dot.className      = bridgeConnected ? "dot" : "dot warn";
@@ -178,7 +185,7 @@ function renderSettings() {
   root.appendChild(panel);
 }
 
-// ── Render helpers ────────────────────────────────────────────────────────────
+// Render helpers
 function makeGearBtn() {
   const btn = el("button", "ctrl-btn ctrl-small gear-btn");
   btn.title = "Settings";
@@ -190,7 +197,7 @@ function makeGearBtn() {
   return btn;
 }
 
-// ── Render: empty ─────────────────────────────────────────────────────────────
+// Render: empty
 function renderEmpty(cleared) {
   cancelAnimationFrame(rafId);
   clearRoot();
@@ -228,7 +235,7 @@ function renderEmpty(cleared) {
   root.appendChild(ctrl);
 }
 
-// ── Render: error ─────────────────────────────────────────────────────────────
+// Render: error
 function renderError() {
   cancelAnimationFrame(rafId);
   dot.className         = "dot off";
@@ -251,7 +258,7 @@ function renderError() {
   root.appendChild(ctrl);
 }
 
-// ── Render: player ────────────────────────────────────────────────────────────
+// Render: player
 function renderPlayer(state, cleared) {
   if (!bridgeConnected) {
     dot.className         = "dot warn";
@@ -289,7 +296,6 @@ function renderPlayer(state, cleared) {
   songEl.title = state.title || "";
   meta.appendChild(songEl);
   meta.appendChild(el("div", "artist", state.artist || "Unknown artist"));
-  if (state.album) meta.appendChild(el("div", "album", state.album));
   const player = el("div", "player");
   player.appendChild(artWrap); player.appendChild(meta);
   root.appendChild(player);
@@ -327,7 +333,7 @@ function renderPlayer(state, cleared) {
     ctrl.appendChild(btnOpen);
   }
 
-  // Stop RPC / Resume RPC button — updates immediately, no waiting for poll
+  // Stop / Resume RPC button (updates immediately without waiting for poll)
   const rpcLabel = cleared ? "\u25B6 Resume RPC" : "\u2715 Stop RPC";
   const btnRpc = el("button", "ctrl-btn ctrl-small" + (cleared ? "" : " danger"), rpcLabel);
   btnRpc.addEventListener("click", () => {
@@ -385,7 +391,7 @@ function renderPlayer(state, cleared) {
   tick();
 }
 
-// ── Central redraw (uses current local state, no network round-trip) ──────────
+// Central redraw using local state
 function redraw() {
   if (showSettings) { renderSettings(); return; }
   if (snapshot && snapshot.type === "STATE") {
@@ -395,7 +401,7 @@ function redraw() {
   }
 }
 
-// ── Poll loop ─────────────────────────────────────────────────────────────────
+// Poll loop
 function poll() {
   try {
     _br.runtime.sendMessage({ type: "POPUP_GET_STATE" }, function(resp) {
@@ -416,7 +422,6 @@ function poll() {
         const changed = bridgeChanged || !snapshot ||
           snapshot.title !== state.title ||
           snapshot.artist !== state.artist ||
-          snapshot.album !== state.album ||
           snapshot.paused !== state.paused ||
           Boolean(snapshot.isLive) !== Boolean(state.isLive);
         snapshot = state;

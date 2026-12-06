@@ -1,7 +1,7 @@
 """
-YTM-RPC Installer  v2
+YTM-RPC Installer
 """
-import os, sys, json, shutil, winreg, threading, datetime, io
+import os, sys, json, shutil, winreg, threading, datetime, webbrowser
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -29,6 +29,8 @@ REGISTRY_KEY  = r"Software\Mozilla\NativeMessagingHosts\ytm_rpc_host"
 EXT_ID        = "ytm-rpc@rika"
 EXT_XPI_NAME  = f"{EXT_ID}.xpi"
 FF_PROFILES   = os.path.join(APPDATA, "Mozilla", "Firefox", "Profiles")
+AMO_STORE_URL = "https://addons.mozilla.org/en-US/firefox/addon/rika-ytm-rpc/"
+CWS_STORE_URL = "https://chromewebstore.google.com/detail/rich-presence-for-youtube/iogpfpofcagdabgihekncnbibccecabn"
 
 # Extension IDs the Chromium host manifest always trusts (dev unpacked key + permanent Chrome Web Store ID).
 CHROME_EXT_IDS = {
@@ -279,6 +281,10 @@ def do_install(log):
     if cf_src:
         shutil.copy2(cf_src, os.path.join(INSTALL_DIR, "cloudflared.exe"))
         log("Copied cloudflared.exe (listen-along support)")
+    notices_src = find_asset("THIRD_PARTY_LICENSES.txt")
+    if notices_src:
+        shutil.copy2(notices_src, os.path.join(INSTALL_DIR, "THIRD_PARTY_LICENSES.txt"))
+        log("Copied THIRD_PARTY_LICENSES.txt")
     ext_src_ff = find_asset("ytm-rpc-extension-ff.zip")
     ext_src_chrome = find_asset("ytm-rpc-extension-chrome.zip")
     if ext_src_ff and os.path.exists(ext_src_ff):
@@ -290,7 +296,7 @@ def do_install(log):
         log("Extracted Chromium extension to " + chrome_dir)
     config_path = os.path.join(INSTALL_DIR, "config.json")
     if not os.path.exists(config_path):
-        cfg = {"client_id": "1549427679470817280", "clear_on_pause": False, "sync_port": 28452}
+        cfg = {"client_id": "1549427679470817280", "sync_port": 28452}
         with open(config_path, "w", encoding="utf-8") as f: json.dump(cfg, f, indent=2)
         log(f"Generated default config.json at {config_path}")
     else: log("Kept existing config.json")
@@ -393,61 +399,14 @@ def do_uninstall(log):
     log("Uninstall complete!")
 
 def open_chrome_extension_instructions(on_launched=None):
+    webbrowser.open(CWS_STORE_URL)
     if on_launched:
         on_launched()
-    import tkinter as tk
-    import subprocess
-    w = tk.Toplevel()
-    w.title("Install Chromium Extension")
-    w.configure(bg="#0d0d0d", padx=20, pady=20)
-    w.geometry("600x350")
-    w.attributes("-topmost", True)
-    
-    tk.Label(w, text="How to install on Chrome / Edge / Brave", 
-             fg="#1db954", bg="#0d0d0d", font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(0, 10))
-    
-    msg = (
-        "The Chromium extension has been extracted to your AppData folder.\n"
-        "To load it, follow these steps:\n\n"
-        "1. Open your browser's extensions page (e.g. chrome://extensions or edge://extensions)\n"
-        "2. Turn ON 'Developer mode' (usually top-right or bottom-left)\n"
-        "3. Click 'Load unpacked'\n"
-        "4. Paste the folder path below and click 'Select Folder'\n"
-    )
-    tk.Label(w, text=msg, fg="#e8e8e8", bg="#0d0d0d", font=("Segoe UI", 11), justify="left").pack(anchor="w")
-    
-    path_var = tk.StringVar(value=os.path.join(INSTALL_DIR, "chrome-extension"))
-    ent = tk.Entry(w, textvariable=path_var, font=("Consolas", 11), bg="#1e1e1e", fg="#fff", readonlybackground="#1e1e1e")
-    ent.pack(fill="x", pady=10)
-    ent.configure(state="readonly")
-    
-    def copy_path():
-        w.clipboard_clear()
-        w.clipboard_append(path_var.get())
-        btn.configure(text="Copied!")
-        w.after(2000, lambda: btn.configure(text="Copy Path"))
-        
-    btn = tk.Button(w, text="Copy Path", command=copy_path, bg="#1db954", fg="#fff", font=("Segoe UI", 11, "bold"),
-                    activebackground="#1ed760", activeforeground="#fff", relief="flat", cursor="hand2")
-    btn.pack(pady=10)
-    
-    tk.Button(w, text="Done", command=w.destroy, 
-              bg="#2a2a2a", fg="#fff", font=("Segoe UI", 11, "bold"), relief="flat", cursor="hand2").pack(pady=5)
 
 def open_extension_installer(on_launched=None):
-    xpi_path = os.path.join(INSTALL_DIR, EXT_XPI_NAME)
-    msg = ("This extension is unlisted, so you need Firefox Developer Edition or Nightly.\n\n"
-           "Before clicking OK:\n"
-           "  1. Open Firefox and go to: about:config\n"
-           "  2. Search for: xpinstall.signatures.required\n"
-           "  3. Double-click to set it to false.\n\n"
-           "Click OK when ready — Firefox will open the extension install prompt.")
-    if messagebox.askokcancel("Firefox Setup Required", msg, icon="info"):
-        if os.path.exists(xpi_path):
-            os.startfile(xpi_path)
-            if on_launched: on_launched()
-        else:
-            messagebox.showerror("Not Found", f"Extension file missing:\n{xpi_path}")
+    webbrowser.open(AMO_STORE_URL)
+    if on_launched:
+        on_launched()
 
 
 
@@ -576,12 +535,7 @@ class App(tk.Tk):
         self._clear_btns()
         ext_list_str = ", ".join(exts) if exts else "None"
         
-        chromium_paths = {
-            "Chrome": os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google\\Chrome\\User Data"),
-            "Edge": os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft\\Edge\\User Data"),
-            "Brave": os.path.join(os.environ.get("LOCALAPPDATA", ""), "BraveSoftware\\Brave-Browser\\User Data")
-        }
-        available_chromium = [name for name, path in chromium_paths.items() if os.path.exists(path)]
+        available_chromium = [name for name, path in chromium_profile_roots().items() if os.path.exists(path)]
         
         show_ff = "Firefox" not in exts
         show_chr = False
@@ -647,7 +601,6 @@ class App(tk.Tk):
         self._pb.pack(padx=24, pady=(0,4))
         self._pb.start(10)
         self._live_poll_paused = True
-        import threading
         threading.Thread(target=self._run_repair, daemon=True).start()
 
     def _run_repair(self):
@@ -671,12 +624,7 @@ class App(tk.Tk):
         self._status_title.configure(text="Bridge installed!", fg=FG)
         self._clear_btns()
         
-        chromium_paths = {
-            "Chrome": os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google\\Chrome\\User Data"),
-            "Edge": os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft\\Edge\\User Data"),
-            "Brave": os.path.join(os.environ.get("LOCALAPPDATA", ""), "BraveSoftware\\Brave-Browser\\User Data")
-        }
-        available_chromium = [name for name, path in chromium_paths.items() if os.path.exists(path)]
+        available_chromium = [name for name, path in chromium_profile_roots().items() if os.path.exists(path)]
         exts = get_installed_extensions()
         
         show_ff = "Firefox" not in exts
@@ -688,7 +636,7 @@ class App(tk.Tk):
         if exts and (show_ff or show_chr):
             self._status_body.configure(text=f"Bridge installed and connected to {', '.join(exts)}! You can close this window, or install to another browser below.")
         elif exts:
-            self._status_body.configure(text=f"Bridge installed and connected to {', '.join(exts)}! Open YouTube Music and play a song — it will appear in Discord.")
+            self._status_body.configure(text=f"Bridge installed and connected to {', '.join(exts)}. Open YouTube Music and play a song to see it in Discord.")
         else:
             self._status_body.configure(text="Click an 'Install' button below to add the extension to your browser.")
                 
@@ -746,16 +694,11 @@ class App(tk.Tk):
         self._dot.configure(fg=GREEN)
         self._status_title.configure(text="Installation Complete!", fg=GREEN)
         self._status_body.configure(
-            text="The extension has been successfully installed.\n"
-                 "Open YouTube Music and play a song — it will appear in Discord!")
+            text="The extension has been installed.\n"
+                 "Open YouTube Music and play a song to see it in Discord.")
         self._clear_btns()
         
-        chromium_paths = {
-            "Chrome": os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google\\Chrome\\User Data"),
-            "Edge": os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft\\Edge\\User Data"),
-            "Brave": os.path.join(os.environ.get("LOCALAPPDATA", ""), "BraveSoftware\\Brave-Browser\\User Data")
-        }
-        available_chromium = [name for name, path in chromium_paths.items() if os.path.exists(path)]
+        available_chromium = [name for name, path in chromium_profile_roots().items() if os.path.exists(path)]
         exts = get_installed_extensions()
         
         show_ff = "Firefox" not in exts
@@ -795,7 +738,6 @@ class App(tk.Tk):
         self._clear_btns()
         self._pb.pack(padx=24, pady=(0,4))
         self._pb.start(10)
-        import threading
         threading.Thread(target=self._run_uninstall, daemon=True).start()
 
     def _run_uninstall(self):

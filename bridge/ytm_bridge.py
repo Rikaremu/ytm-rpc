@@ -30,9 +30,7 @@ import math
 import secrets
 from urllib.parse import urlparse, parse_qs
 
-# ── PyInstaller compatibility ─────────────────────────────────────────────────
-# When compiled with --noconsole, PyInstaller sets sys.stdin/stdout to None.
-# Re-open raw file descriptors so native messaging pipes still work.
+# PyInstaller compatibility: when built with --noconsole, stdin/stdout are None.
 if sys.stdin is None:
     sys.stdin = open(0, "rb", buffering=0)   # type: ignore[assignment]
 if sys.stdout is None:
@@ -42,7 +40,7 @@ _stdin_bin  = getattr(sys.stdin, "buffer", sys.stdin)
 _stdout_bin = getattr(sys.stdout, "buffer", sys.stdout)
 
 # _assets_dir: bundled read-only assets (when frozen)
-# _dir:        persistent writable dir alongside the executable/script
+# _dir: persistent writable dir alongside the executable/script
 if getattr(sys, "frozen", False):
     _dir        = os.path.dirname(sys.executable)
     _assets_dir = getattr(sys, "_MEIPASS", _dir)
@@ -50,7 +48,7 @@ else:
     _dir        = os.path.dirname(os.path.abspath(__file__))
     _assets_dir = _dir
 
-# ── Logging ───────────────────────────────────────────────────────────────────
+# Logging
 
 _log_handler = logging.handlers.RotatingFileHandler(
     os.path.join(_dir, "ytm_bridge.log"),
@@ -66,7 +64,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("ytm_bridge")
 
-# ── Config ────────────────────────────────────────────────────────────────────
+# Config
 
 def load_config():
     path = os.path.join(_dir, "config.json")
@@ -79,16 +77,15 @@ def load_config():
 
 cfg                 = load_config()
 CLIENT_ID           = str(cfg.get("client_id", "")).strip()
-CLEAR_ON_PAUSE      = bool(cfg.get("clear_on_pause", False))
 SYNC_PORT           = int(cfg.get("sync_port", 28452))
 TUNNEL_URL_FILE     = os.path.join(_dir, "tunnel_url.txt")
 SESSION_FILE        = os.path.join(_dir, "session.json")
 IPC_TOKEN_FILE      = os.path.join(_dir, ".ipc_token")
-SESSION_RESET_SEC   = 300        # reset listened timer only after > 5 minutes paused/stopped
+SESSION_RESET_SEC   = 300        # reset listened timer after > 5 minutes paused/stopped
 MAX_NATIVE_MSG_BYTES = 1_048_576 # 1 MB cap per native-messaging frame
 MAX_WS_CLIENTS      = 100        # max concurrent Listen Along WebSocket clients
 
-# ── Listener HTML page (served to friends) ────────────────────────────────────
+# Listener HTML page (served to friends)
 
 LISTENER_HTML = r"""<!DOCTYPE html>
 <html lang="en">
@@ -108,9 +105,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .yt-stage iframe,#yt-player{width:100%;height:100%;border:0;display:block;}
 #art{width:100%;height:100%;object-fit:cover;display:none}
 .art-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:64px;color:#1e1e1e}
-.pulse-ring{position:absolute;inset:0;border:3px solid transparent;border-top-color:#ff3333;animation:spin 2.5s linear infinite;opacity:0;transition:opacity .4s;pointer-events:none;}
-.pulse-ring.playing{opacity:1}
-@keyframes spin{to{transform:rotate(360deg)}}
+.pulse-ring{position:absolute;inset:0;box-shadow:inset 0 0 0 2px rgba(255,42,42,.55),inset 0 0 24px rgba(255,42,42,.22);opacity:0;transition:opacity .4s;pointer-events:none;}
+.pulse-ring.playing{animation:pulseGlow 2.4s ease-in-out infinite;}
+@keyframes pulseGlow{0%,100%{opacity:.35}50%{opacity:.95}}
 .body{padding:16px 18px 18px}
 .conn{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;border-radius:4px;margin-bottom:10px}
 .conn.connected{background:#1a3320;color:#1db954}
@@ -150,6 +147,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .join-btn{margin-top:6px;padding:13px 32px;background:#ff1a1a;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:800;cursor:pointer;letter-spacing:.3px;transition:background .15s;}
 .join-btn:hover{background:#e00;}
 .join-hint{font-size:10px;color:#555;text-align:center;}
+.credits{display:flex;align-items:center;justify-content:center;gap:10px;font-size:11px;color:#666;}
+.credits a{display:inline-flex;align-items:center;gap:4px;color:#777;text-decoration:none;transition:color .15s;}
+.credits a:hover{color:#ddd;}
+.credits svg{width:14px;height:14px;fill:currentColor;display:block;}
 </style>
 </head>
 <body>
@@ -184,6 +185,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
     </div>
     <a id="open-link" class="btn btn-red" href="https://music.youtube.com" target="_blank" rel="noopener noreferrer">Open in YouTube Music &#8599;</a>
   </div>
+</div>
+<div class="credits">
+  <span>YTM-RPC by Rika</span>
+  <a href="https://github.com/Rikaremu/ytm-rpc" target="_blank" rel="noopener noreferrer" title="YTM-RPC on GitHub" aria-label="GitHub"><svg viewBox="0 0 24 24"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg><span>GitHub</span></a>
+  <a href="https://buymeacoffee.com/rikarem" target="_blank" rel="noopener noreferrer" title="Support on Buy Me a Coffee" aria-label="Buy Me a Coffee"><svg viewBox="0 0 24 24"><path d="M18.5 5H4a1 1 0 0 0-1 1v7a6 6 0 0 0 6 6h4a6 6 0 0 0 5.65-4H19a3.5 3.5 0 0 0 0-7h-.5V6a1 1 0 0 0-1-1zm.5 8h-.1a6.1 6.1 0 0 0 .1-1V9.5h.5a1.5 1.5 0 0 1 0 3.5H19zM5 20h12a1 1 0 0 1 0 2H5a1 1 0 0 1 0-2z"/></svg><span>Coffee</span></a>
 </div>
 <script>
 var player=null,playerReady=false,currentVid=null,pendingState=null,evtCount=0;
@@ -393,7 +399,7 @@ function updateDebugReadout(){
 function syncDriftNow(){
   if(!joined||!playerReady||embedFailed||!currentVid)return;
   var st=player.getPlayerState?player.getPlayerState():-1;
-  // Strictly host-controlled: if a viewer accidentally pauses/plays inside the video player, pull them back!
+  // Host-controlled: keep viewer playback state locked to host
   if(localPaused){
     if(st===YT.PlayerState.PLAYING){try{player.pauseVideo();}catch(_){}}
     return;
@@ -415,8 +421,7 @@ function syncDriftNow(){
     var playT=player.getCurrentTime?player.getCurrentTime():targetPos;
     var liveDrift=playT-targetPos;
     var absLD=Math.abs(liveDrift);
-    // Keep live-edge tolerance looser (15s) so normal broadcast latency never stutters;
-    // when rewound in DVR (behind >= 15s), sync tightly within 3s and snap instantly on big jumps!
+    // Keep live-edge tolerance at 15s; tighten to 3s when rewound in DVR
     var thresh=behind>=LIVE_EDGE_TOL_SEC?3.0:LIVE_EDGE_TOL_SEC;
     var cd=absLD>BIG_JUMP_SEC?BIG_JUMP_COOLDOWN_MS:SEEK_COOLDOWN_MS;
     if(absLD>thresh&&(now-lastSeekAt)>cd){
@@ -432,7 +437,7 @@ function syncDriftNow(){
   var drift=playT-hostT; // negative = behind host
   var absD=Math.abs(drift);
 
-  // Within tolerance — match host's playback speed
+  // Within tolerance: match host playback speed
   if(absD<0.3){
     setRateSafe(baseRate);
     return;
@@ -522,7 +527,7 @@ function joinStream(){
 }
 
 function updateUI(state){
-  var title=state.title||'\u2014',artist=state.artist||'',album=state.album||'';
+  var title=state.title||'\u2014',artist=state.artist||'';
   localLive=!!state.isLive;
   localSource=state.source||'ytmusic';
   hostRate=Number(state.playbackRate)||1;
@@ -534,9 +539,9 @@ function updateUI(state){
   localTs=performance.now();
   if(userModeChoice===null&&joined)setVideoMode(localSource==='youtube',false);
   qs('#join-song').textContent=title;
-  qs('#join-artist').textContent=artist?(artist+(album?' \u00b7 '+album:'')):'';
+  qs('#join-artist').textContent=artist;
   qs('#song').textContent=title;
-  qs('#artist').textContent=artist?'by '+artist+(album?' \u00b7 on '+album:''):'\u2014';
+  qs('#artist').textContent=artist?'by '+artist:'\u2014';
   renderLiveProgress();
   qs('#pulse').className='pulse-ring'+(localPaused||!joined?'':' playing');
   var ol=qs('#open-link');
@@ -563,7 +568,7 @@ function applyState(state){
     if(localLive){
       pendingBufferSync=false;
       if(paused)player.cueVideoById(vid);
-      else player.loadVideoById(vid); // lands at live edge -> calibrates -> seeks back if DVR rewound!
+      else player.loadVideoById(vid); // lands at live edge, calibrates, then seeks back if DVR rewound
     } else {
       var startAt=getHostTime();
       if(paused){
@@ -668,7 +673,7 @@ _LISTENER_CSP = (
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
-# ── Native messaging I/O ──────────────────────────────────────────────────────
+# Native messaging I/O
 
 def read_message():
     raw = _stdin_bin.read(4)
@@ -692,7 +697,7 @@ def send_message(obj):
     _stdout_bin.write(data)
     _stdout_bin.flush()
 
-# ── URL & Input sanitizers ────────────────────────────────────────────────────
+# URL and input sanitizers
 
 _VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _SAFE_ARTWORK_HOSTS = ("ytimg.com", "googleusercontent.com", "ggpht.com", "gstatic.com")
@@ -759,7 +764,7 @@ def _safe_float(val, default: float = 0.0, lo: float = 0.0, hi: float = 864000.0
         return default
     return max(lo, min(hi, f))
 
-# ── WebSocket + HTTP Sync Server ──────────────────────────────────────────────
+# WebSocket + HTTP Sync Server
 
 class SyncServer:
     """WebSocket + HTTP server on a single port.
@@ -825,7 +830,7 @@ class SyncServer:
             snap["currentTime"] = round(cur, 3)
         return snap
 
-    # ── Thread-safe broadcast (called from main thread) ──────────────────────
+    # Thread-safe broadcast (called from main thread)
 
     def broadcast(self, state: dict):
         self.current_state = state
@@ -843,7 +848,7 @@ class SyncServer:
         sent = sum(1 for r in results if not isinstance(r, Exception))
         log.debug(f"WS: broadcast to {sent}/{len(clients)} clients")
 
-    # ── WebSocket handler ────────────────────────────────────────────────────
+    # WebSocket handler
 
     async def _ws_handler(self, websocket):
         peer = str(websocket.remote_address)
@@ -871,7 +876,7 @@ class SyncServer:
             log.info(f"WS client disconnected: {peer} — {count} remaining")
             self._schedule_listener_notify()
 
-    # ── HTTP request handler ─────────────────────────────────────────────────
+    # HTTP request handler
 
     def _is_allowed_ws_origin(self, request) -> bool:
         origin = request.headers.get("Origin")
@@ -973,7 +978,7 @@ class SyncServer:
         ])
         return Response(HTTPStatus.OK, "OK", headers, body)
 
-    # ── Start ────────────────────────────────────────────────────────────────
+    # Server startup
 
     def start(self):
         def run():
@@ -1017,9 +1022,11 @@ class SyncServer:
         except Exception as e:
             log.error(f"WS server failed: {e}")
 
-# ── Cloudflare Quick Tunnel ───────────────────────────────────────────────────
+# Cloudflare Quick Tunnel
 
 _cf_process = None
+_tunnel_lock = threading.Lock()
+_tunnel_starting = False
 
 
 def _drain_pipe(pipe):
@@ -1163,11 +1170,11 @@ def save_tunnel_url(url: str):
     except Exception as e:
         log.debug(f"Could not save tunnel URL: {e}")
 
-# ── Discord RPC manager ───────────────────────────────────────────────────────
+# Discord RPC manager
 
 _sync_server: SyncServer | None = None
 _tunnel_url: str | None = None
-_listen_along_enabled: bool = True
+_listen_along_enabled: bool = False
 
 
 def _format_listened(sec: float) -> str:
@@ -1397,7 +1404,6 @@ class DiscordRPC:
 
             title        = _clean_text(data.get("title"), 128) or "Unknown Song"
             artist       = _clean_text(data.get("artist"), 128)
-            album        = _clean_text(data.get("album"), 128)
             artwork      = _is_safe_artwork_url(data.get("artworkUrl"))
             song_url     = str(data.get("songUrl") or "https://music.youtube.com")
             vid          = _validate_video_id(data.get("videoId")) or _extract_video_id(song_url)
@@ -1443,7 +1449,6 @@ class DiscordRPC:
                     "videoId":      vid,
                     "title":        title,
                     "artist":       artist,
-                    "album":        album,
                     "artworkUrl":   artwork,
                     "currentTime":  round(cur_float, 3),
                     "duration":     dur,
@@ -1456,8 +1461,7 @@ class DiscordRPC:
                     "songUrl":      clean_url,
                 })
 
-            # Spotify-style pause: hide Discord card while paused (keeps listened
-            # time saved for 5 minutes and keeps Listen Along listeners connected)
+            # Auto-hide Discord card while paused (preserves 5-minute session and keeps listeners connected)
             if paused:
                 self._clear_discord_only()
                 return
@@ -1472,7 +1476,7 @@ class DiscordRPC:
                 start = None
                 end   = None
                 if is_live:
-                    # Livestreams have no end time — show clean elapsed time since tuning in
+                    # Livestreams have no end time; show elapsed time since tuning in
                     start = int(self._live_started_at or now)
                 else:
                     if dur > 0:
@@ -1481,7 +1485,6 @@ class DiscordRPC:
 
                 large_image  = artwork if artwork else "ytmusic_logo"
                 listened_str = _format_listened(self._current_listened_seconds())
-                has_album    = bool(album) and album.strip().lower() != title.strip().lower()
 
                 state_parts = []
                 if is_live:
@@ -1515,8 +1518,6 @@ class DiscordRPC:
                     activity_type = ActivityType.LISTENING,
                     buttons       = buttons,
                 )
-                if has_album:
-                    kwargs["large_text"] = album[:128].ljust(2)
                 if start:
                     kwargs["start"] = start
                 if end:
@@ -1545,15 +1546,15 @@ class DiscordRPC:
             _sync_server.broadcast({"type": "CLEAR"})
         self._clear_discord_only()
 
-# ── Reconnect loop ────────────────────────────────────────────────────────────
+# Reconnect loop
 
 def reconnect_loop(rpc: DiscordRPC, stop: threading.Event):
     while not stop.wait(12):
         if not rpc.connected:
-            log.info("Reconnect attempt\u2026")
+            log.info("Reconnect attempt...")
             rpc.connect()
 
-# ── Master / Slave UDP IPC authentication ────────────────────────────────────
+# Master / Slave UDP IPC authentication
 
 _ALLOWED_UDP_MSG_TYPES = {"UPDATE", "CLEAR", "TUNNEL_ON", "TUNNEL_OFF"}
 
@@ -1596,22 +1597,22 @@ def _parse_verified_udp_packet(raw_bytes: bytes, addr, expected_token: str) -> d
     return inner
 
 
-# ── Main ──────────────────────────────────────────────────────────────────────
+# Main
 
 def main():
-    global _sync_server, _tunnel_url, _listen_along_enabled
-    _listen_along_enabled = True
+    global _sync_server, _tunnel_url, _listen_along_enabled, _tunnel_starting
+    _listen_along_enabled = False
 
     if not CLIENT_ID or CLIENT_ID == "YOUR_DISCORD_APPLICATION_ID_HERE":
         msg = (
-            "client_id not set! Open bridge/config.json and replace "
+            "client_id not set. Open bridge/config.json and replace "
             "YOUR_DISCORD_APPLICATION_ID_HERE with your Discord Application ID."
         )
         log.error(msg)
         send_message({"type": "ERROR", "message": msg})
         sys.exit(1)
 
-    # Check Master/Slave via UDP bind
+    # Determine Master/Slave via localhost UDP port bind
     udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     is_master = False
     try:
@@ -1621,17 +1622,15 @@ def main():
         is_master = False
         udp_sock.close()
 
-    # Start sync server (WS+HTTP)
-    _sync_server = SyncServer(SYNC_PORT)
-    _sync_server.start()
-
     rpc = None
     stop_event = threading.Event()
     ipc_token = ""
     if is_master:
-        log.info(f"Bridge starting as MASTER \u2014 client_id={CLIENT_ID}")
+        log.info(f"Bridge starting as MASTER (client_id={CLIENT_ID})")
         ipc_token = secrets.token_hex(32)
         _write_ipc_token(ipc_token)
+        _sync_server = SyncServer(SYNC_PORT)
+        _sync_server.start()
         rpc = DiscordRPC(CLIENT_ID)
         rpc.connect()
 
@@ -1655,38 +1654,46 @@ def main():
                     log.error(f"UDP error: {e}")
         threading.Thread(target=udp_listener, daemon=True, name="UDP-Slave-Listener").start()
     else:
-        log.info("Bridge starting as SLAVE \u2014 forwarding to Master")
+        log.info("Bridge starting as SLAVE (forwarding to Master)")
 
-    send_message({"type": "READY", "version": "1.2", "tunnelUrl": None, "master": is_master})
+    send_message({"type": "READY", "version": "1.3", "tunnelUrl": None, "master": is_master})
 
     def start_tunnel():
-        global _tunnel_url
-        if not _listen_along_enabled:
-            return
-        time.sleep(1)
-        if not _listen_along_enabled:
-            return
-        actual_port = _sync_server.port
-        existing = load_saved_tunnel_url()
-        if not _listen_along_enabled:
-            return
-        if existing:
-            _tunnel_url = existing
-            return
-        log.info(f"Starting new Cloudflare tunnel on port {actual_port}\u2026")
-        url = start_cloudflare_tunnel(actual_port)
-        if not _listen_along_enabled:
-            stop_cloudflare_tunnel()
-            return
-        _tunnel_url = url
-        if not _tunnel_url:
-            log.info("Cloudflare tunnel unavailable")
-
-    if is_master:
-        threading.Thread(target=start_tunnel, daemon=True, name="CF-Tunnel").start()
+        global _tunnel_url, _tunnel_starting
+        with _tunnel_lock:
+            if _tunnel_starting or _tunnel_url or not _listen_along_enabled:
+                return
+            _tunnel_starting = True
+        try:
+            time.sleep(0.5)
+            if not _listen_along_enabled or _sync_server is None:
+                return
+            actual_port = _sync_server.port
+            existing = load_saved_tunnel_url()
+            if not _listen_along_enabled:
+                return
+            if existing:
+                _tunnel_url = existing
+                if rpc:
+                    rpc.update(broadcast=False)
+                return
+            log.info(f"Starting new Cloudflare tunnel on port {actual_port}...")
+            url = start_cloudflare_tunnel(actual_port)
+            if not _listen_along_enabled:
+                stop_cloudflare_tunnel()
+                return
+            _tunnel_url = url
+            if _tunnel_url:
+                if rpc:
+                    rpc.update(broadcast=False)
+            else:
+                log.info("Cloudflare tunnel unavailable")
+        finally:
+            with _tunnel_lock:
+                _tunnel_starting = False
 
     def shutdown(sig=None, frame=None):
-        log.info("Shutting down\u2026")
+        log.info("Shutting down...")
         if is_master:
             stop_event.set()
             stop_cloudflare_tunnel()
@@ -1713,7 +1720,7 @@ def main():
                 rpc.clear()
         elif mtype == "TUNNEL_ON":
             _listen_along_enabled = True
-            if is_master and not _tunnel_url:
+            if is_master and not _tunnel_url and not _tunnel_starting:
                 threading.Thread(target=start_tunnel, daemon=True, name="CF-Tunnel").start()
             if rpc:
                 rpc.update()

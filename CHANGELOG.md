@@ -1,4 +1,21 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-06 (v1.3.0 - Prepared Locally)
+
+### Added & Changed
+- **Opt-In Listen Along (Default Off):** Listen Along now defaults to `false` across the bridge (`ytm_bridge.py`) and browser extension (`background.js`, `popup.js`) so `cloudflared.exe` does not auto-launch until the user turns Listen Along on in Settings. Re-enabling restores saved preference automatically on `READY`.
+- **Credits & Links:** Added subtle "YTM-RPC by Rika" / "by Rika" credits with GitHub and Buy Me a Coffee SVG icons to both the Listen Along web player and the extension popup footer.
+- **Direct Store Install Buttons & Companion Download Link:** Updated `installer.py` so "Install (Chromium)" and "Install (Firefox)" open the official Chrome Web Store and Firefox Add-ons pages directly. Added a "Download Companion" button to the extension popup's Companion App Required card.
+- **UI & Performance Polish:**
+  - Replaced the corner-clipped rotating border on square artwork (`.pulse-ring` / `.spin-ring`) with a soft breathing glow (`pulseGlow`).
+  - Debounced `MutationObserver` in `content.js` (~250 ms) to avoid redundant `<video>` DOM queries on busy YouTube livestream chats.
+  - Removed unreliable album reading/display across `content.js`, `popup.js`, and `ytm_bridge.py`.
+- **Bridge, Installer & Repo Cleanup:**
+  - Only start `SyncServer` in the Master bridge process (Slave bridge processes no longer open an unused localhost server).
+  - Guarded `start_tunnel()` with a lock and starting flag to prevent duplicate `cloudflared` spawns on rapid toggling, and refreshed Discord RPC as soon as the tunnel URL comes up.
+  - Bundled and copied `THIRD_PARTY_LICENSES.txt` into `%APPDATA%\ytm-rpc` during install, deduplicated Chromium profile path lookups via `chromium_profile_roots()`, and removed dead `clear_on_pause` / `show_time_remaining` config keys.
+  - Bumped Firefox `strict_min_version` to `140.0` for clean `data_collection_permissions` validation on AMO.
+  - Removed redundant mirrored `source/` directory, `installer_experimental.py`, `extension/manifest.json`, and legacy `install.ps1`.
+
 ## Date: 2026-12-04 (v1.2.0 Stable — Security Hardening, Chrome Auto-Sync & Store Hygiene)
 
 ### Fixed & Added
