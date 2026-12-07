@@ -1823,6 +1823,8 @@ class DiscordRPC:
 # Reconnect loop
 
 def reconnect_loop(rpc: DiscordRPC, stop: threading.Event):
+    if not rpc.connected:
+        rpc.connect()
     while not stop.wait(12):
         if not rpc.connected:
             log.info("Reconnect attempt...")
@@ -1906,9 +1908,6 @@ def main():
         _sync_server = SyncServer(SYNC_PORT)
         _sync_server.start()
         rpc = DiscordRPC(CLIENT_ID)
-        rpc.connect()
-
-        threading.Thread(target=reconnect_loop, args=(rpc, stop_event), daemon=True).start()
 
         def _on_listeners_changed(_count):
             if rpc and rpc.has_active_presence():
@@ -1930,7 +1929,9 @@ def main():
     else:
         log.info("Bridge starting as SLAVE (forwarding to Master)")
 
-    send_message({"type": "READY", "version": "1.3", "tunnelUrl": None, "master": is_master})
+    send_message({"type": "READY", "version": "1.3.1", "tunnelUrl": None, "master": is_master})
+    if is_master and rpc is not None:
+        threading.Thread(target=reconnect_loop, args=(rpc, stop_event), daemon=True, name="Discord-IPC").start()
 
     def start_tunnel():
         global _tunnel_url, _tunnel_starting

@@ -1,8 +1,16 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-08 (v1.3.1 - Room Password, Faster Bridge Reconnect & Chrome Detection Fix)
+
+### Added & Fixed
+- **Optional Room Password for Listen Along:** Added a **Room Password** toggle under Listen Along in extension Settings (saved locally in browser storage). Enforced server-side in `ytm_bridge.py` (`GET /state` returns `LOCKED`, WebSocket requires `AUTH` with SHA-256 constant-time verification and 5-try/30s per-IP lockout). Changing or enabling the password mid-stream immediately kicks active viewers back to the Join Stream screen with `"Host changed the password. Please enter the new password to join stream."`
+- **Much Faster Chrome Bridge Reconnect:** Opening the extension popup now triggers an immediate native-host reconnect when disconnected, backoff is capped at 2s/5s instead of 30s, the popup fast-polls during startup, and `ytm_bridge.py` sends `READY` before scanning Discord IPC pipes.
+- **Chrome Uninstall Tombstone Fix (`installer.py`):** Known Chrome Web Store IDs now require an on-disk `manifest.json`, preventing Chrome's empty `{}` uninstall tombstones in `Secure Preferences` from falsely showing Chrome as installed.
+- **Compact Offline Banner Download Link:** Added a **Download** link alongside **Retry** on the compact playing banner when the companion app is not detected, and fixed a duplicate `.btn-retry` CSS rule in `popup.html`.
+
 ## Date: 2026-12-07 (v1.3.0 - Official Store Links, Opt-In Listen Along & Cleanup)
 
 ### Added & Changed
-- **Opt-In Listen Along & Optional Room Password:** Listen Along now defaults to `false` across the bridge (`ytm_bridge.py`) and browser extension (`background.js`, `popup.js`) so `cloudflared.exe` does not auto-launch until the user turns Listen Along on in Settings. Also added an optional **Room Password** toggle under Listen Along (saved locally in browser storage, enforced server-side on both `/state` and `/ws` with SHA-256 constant-time checks, 5-try brute-force lockout, and immediate kick + prompt if the host changes the password mid-stream).
+- **Opt-In Listen Along (Default Off):** Listen Along now defaults to `false` across the bridge (`ytm_bridge.py`) and browser extension (`background.js`, `popup.js`) so `cloudflared.exe` does not auto-launch until the user turns Listen Along on in Settings. Re-enabling restores saved preference automatically on `READY`.
 - **Credits & Links:** Added subtle "YTM-RPC by Rika" / "by Rika" credits with GitHub and Buy Me a Coffee SVG icons to both the Listen Along web player and the extension popup footer.
 - **Direct Store Install Buttons & Companion Download Link:** Updated `installer.py` so "Install (Chromium)" and "Install (Firefox)" open the official Chrome Web Store and Firefox Add-ons pages directly. Added a "Download Companion" button to the extension popup's Companion App Required card.
 - **UI & Performance Polish:**

@@ -8,7 +8,7 @@ let activeTabId = null;
 let rpcStopped = false;
 let bridgeConnected = false;
 let bridgeError = null;
-let reconnectDelay = 5000;
+let reconnectDelay = 2000;
 let reconnectTimer = null;
 
 // Persisted settings
@@ -58,7 +58,7 @@ function scheduleReconnect() {
     reconnectTimer = null;
   }
   const delay = reconnectDelay;
-  reconnectDelay = delay < 15000 ? 15000 : 30000;
+  reconnectDelay = 5000;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     connectNative();
@@ -86,7 +86,7 @@ function connectNative() {
     if (msg.type === "READY" || msg.type === "OK" || msg.type === "PONG") {
       bridgeConnected = true;
       bridgeError = null;
-      reconnectDelay = 5000;
+      reconnectDelay = 2000;
     }
     if (msg.type === "READY") {
       syncBridgeSettings();
@@ -204,6 +204,10 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.tab) return;
 
   if (msg.type === "POPUP_GET_STATE") {
+    if (!port && !bridgeConnected) {
+      reconnectDelay = 2000;
+      connectNative();
+    }
     sendResponse({
       state: currentState || null,
       settings,
@@ -215,7 +219,7 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "POPUP_RECONNECT") {
-    reconnectDelay = 5000;
+    reconnectDelay = 2000;
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;

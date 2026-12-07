@@ -75,6 +75,15 @@ function liveTime() {
                   snapshot.duration || 9999);
 }
 
+let fastPollTimers = [];
+
+function scheduleFastBridgePoll() {
+  for (const id of fastPollTimers) clearTimeout(id);
+  fastPollTimers = [500, 1500, 2600].map((ms) => setTimeout(() => {
+    if (!bridgeConnected) poll();
+  }, ms));
+}
+
 function retryBridgeConnection(btn) {
   if (btn) {
     btn.disabled = true;
@@ -85,7 +94,7 @@ function retryBridgeConnection(btn) {
       if (_br.runtime.lastError) {}
     });
   } catch (_) {}
-  setTimeout(poll, 600);
+  scheduleFastBridgePoll();
 }
 
 function makeBridgeNotice(compact) {
@@ -514,6 +523,12 @@ function poll() {
       bridgeConnected = Boolean(resp.bridgeConnected);
       bridgeError = resp.bridgeError || null;
       manuallyClear = mc;
+      if (!bridgeConnected && fastPollTimers.length === 0) {
+        scheduleFastBridgePoll();
+      } else if (bridgeConnected && fastPollTimers.length > 0) {
+        for (const id of fastPollTimers) clearTimeout(id);
+        fastPollTimers = [];
+      }
       const bridgeChanged = prevBridge !== bridgeConnected || prevMc !== mc;
 
       if (state && state.type === "STATE") {
