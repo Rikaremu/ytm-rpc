@@ -91,10 +91,17 @@ function makeBridgeNotice(compact) {
   if (compact) {
     const banner = el("div", "bridge-banner");
     const txt = el("div", "bridge-banner-text", "Companion app offline (Discord RPC inactive)");
+    const actions = el("div", "bridge-banner-actions");
+    const dlLink = el("a", "btn-download", "Download");
+    dlLink.href = "https://github.com/Rikaremu/ytm-rpc/releases/latest";
+    dlLink.target = "_blank";
+    dlLink.rel = "noopener noreferrer";
     const retryBtn = el("button", "btn-retry", "Retry");
     retryBtn.addEventListener("click", () => retryBridgeConnection(retryBtn));
+    actions.appendChild(dlLink);
+    actions.appendChild(retryBtn);
     banner.appendChild(txt);
-    banner.appendChild(retryBtn);
+    banner.appendChild(actions);
     return banner;
   }
 
