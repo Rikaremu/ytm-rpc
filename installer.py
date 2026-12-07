@@ -195,8 +195,11 @@ def scan_chromium_extensions():
                     raw_path = info.get("path", "")
                     resolved_dir = _resolve_chromium_ext_dir(base_path, prof, ext_id, raw_path)
                     by_path = ext_dir_valid and _norm_path(raw_path) == ext_dir_norm
-                    by_id = ext_id in CHROME_EXT_IDS and (
-                        info.get("location") != 4 or os.path.isfile(os.path.join(resolved_dir, "manifest.json")))
+                    by_id = (
+                        ext_id in CHROME_EXT_IDS
+                        and bool(resolved_dir)
+                        and os.path.isfile(os.path.join(resolved_dir, "manifest.json"))
+                    )
                     by_manifest = bool(resolved_dir) and _dir_is_ytm_rpc_extension(resolved_dir)
                     if by_path or by_id or by_manifest:
                         found_in_browser = True
