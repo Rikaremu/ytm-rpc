@@ -35,6 +35,7 @@ const PATHS = {
   pause:  "M6 19h4V5H6v14zm8-14v14h4V5h-4z",
   link:   "M14 3v2h3.59l-9.3 9.29 1.42 1.42L19 6.41V10h2V3h-7zm-1 16H5V7h7V5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4h-2v4z",
   gear:   "M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96a7.02 7.02 0 0 0-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",
+  eye:    "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z",
 };
 
 function makeSVG(key, size) {
@@ -64,7 +65,7 @@ function clearRoot() {
 // State
 let snapshot = null, snapshotAt = 0, manuallyClear = false, rafId = null;
 let bridgeConnected = true, bridgeError = null;
-let settings = { listenAlong: false, youtubeEnabled: false };
+let settings = { listenAlong: false, youtubeEnabled: false, roomPasswordEnabled: false, roomPassword: "" };
 let showSettings = false;
 
 function liveTime() {
@@ -151,6 +152,7 @@ function renderSettings() {
   inp.addEventListener("change", () => {
     settings.listenAlong = inp.checked;
     _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_ALONG", value: inp.checked });
+    renderSettings();
   });
   const slider = el("span", "slider");
   tog.appendChild(inp);
@@ -158,6 +160,95 @@ function renderSettings() {
   row.appendChild(lbl);
   row.appendChild(tog);
   panel.appendChild(row);
+
+  // Room Password sub-section (shown when Listen Along is enabled)
+  if (settings.listenAlong) {
+    const pwSec = el("div", "pw-settings");
+    const pwTop = el("div", "pw-toggle-row");
+    const pwLbl = el("div");
+    pwLbl.appendChild(el("div", "setting-name", "Room Password"));
+    pwLbl.appendChild(el("div", "setting-desc", "Require a password to join Listen Along"));
+    const pwTog = el("label", "toggle");
+    const pwCb = document.createElement("input");
+    pwCb.type = "checkbox";
+    pwCb.checked = Boolean(settings.roomPasswordEnabled);
+    pwCb.addEventListener("change", () => {
+      settings.roomPasswordEnabled = pwCb.checked;
+      _br.runtime.sendMessage({
+        type: "POPUP_SET_ROOM_PASSWORD",
+        enabled: settings.roomPasswordEnabled,
+        password: settings.roomPassword || "",
+      });
+      renderSettings();
+    });
+    pwTog.appendChild(pwCb);
+    pwTog.appendChild(el("span", "slider"));
+    pwTop.appendChild(pwLbl);
+    pwTop.appendChild(pwTog);
+    pwSec.appendChild(pwTop);
+
+    if (settings.roomPasswordEnabled) {
+      const inputRow = el("div", "pw-input-row");
+      const pwInput = document.createElement("input");
+      pwInput.type = "password";
+      pwInput.className = "pw-field";
+      pwInput.maxLength = 64;
+      pwInput.autocomplete = "off";
+      pwInput.placeholder = "Enter room password...";
+      pwInput.value = settings.roomPassword || "";
+
+      const eyeBtn = el("button", "pw-eye");
+      eyeBtn.type = "button";
+      eyeBtn.title = "Show or hide password";
+      eyeBtn.appendChild(makeSVG("eye", 14));
+      eyeBtn.addEventListener("click", () => {
+        pwInput.type = pwInput.type === "password" ? "text" : "password";
+      });
+
+      const saveBtn = el("button", "pw-save", "Save");
+      saveBtn.type = "button";
+
+      const statusEl = el(
+        "div",
+        "pw-status" + (settings.roomPassword ? " active" : ""),
+        settings.roomPassword
+          ? "Password active (saved locally)"
+          : "Enter a password and click Save to lock the room"
+      );
+
+      const applyPassword = () => {
+        const val = pwInput.value.slice(0, 64);
+        settings.roomPassword = val;
+        _br.runtime.sendMessage({
+          type: "POPUP_SET_ROOM_PASSWORD",
+          enabled: true,
+          password: val,
+        });
+        if (val) {
+          statusEl.className = "pw-status active";
+          statusEl.textContent = "Password saved (active listeners must re-enter)";
+        } else {
+          statusEl.className = "pw-status";
+          statusEl.textContent = "Empty password: room is currently unlocked";
+        }
+      };
+
+      saveBtn.addEventListener("click", applyPassword);
+      pwInput.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          applyPassword();
+        }
+      });
+
+      inputRow.appendChild(pwInput);
+      inputRow.appendChild(eyeBtn);
+      inputRow.appendChild(saveBtn);
+      pwSec.appendChild(inputRow);
+      pwSec.appendChild(statusEl);
+    }
+    panel.appendChild(pwSec);
+  }
 
   // YouTube.com Support toggle
   const row2 = el("div", "setting-row");

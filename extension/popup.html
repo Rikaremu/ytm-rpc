@@ -198,6 +198,28 @@ body{
 .setting-row:last-of-type{border-bottom:none}
 .setting-name{font-size:12px;color:#ccc;font-weight:600}
 .setting-desc{font-size:10px;color:#666;margin-top:2px}
+.pw-settings{padding:8px 0 10px 10px;border-left:2px solid #262626;border-bottom:1px solid #1a1a1a}
+.pw-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pw-input-row{display:flex;align-items:center;gap:6px;margin-top:8px}
+.pw-field{
+  flex:1;min-width:0;padding:6px 8px;border-radius:6px;
+  border:1px solid #2c2c2c;background:#141414;color:#fff;
+  font-size:11px;outline:none;transition:border-color .15s;
+}
+.pw-field:focus{border-color:#1db954}
+.pw-eye{
+  padding:5px 7px;border-radius:6px;border:1px solid #2a2a2a;
+  background:#161616;color:#888;cursor:pointer;display:flex;align-items:center;
+}
+.pw-eye:hover{color:#ddd;border-color:#444}
+.pw-save{
+  padding:5px 10px;border-radius:6px;border:1px solid #1db954;
+  background:#1db954;color:#0b0b0b;font-size:11px;font-weight:700;cursor:pointer;
+  transition:background .15s;
+}
+.pw-save:hover{background:#24d160}
+.pw-status{font-size:10px;color:#777;margin-top:5px;line-height:1.35}
+.pw-status.active{color:#1db954}
 
 /* Toggle switch */
 .toggle{position:relative;display:inline-block;width:36px;height:20px;flex-shrink:0}

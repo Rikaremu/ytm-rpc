@@ -6,7 +6,7 @@ Shows what you are playing on YouTube Music (and optionally YouTube) as your Dis
 
 - Displays track title, artist, artwork, progress timestamps, playback speed (`1.25x`, `1.5x`, etc.), and `LIVE` / DVR indicators on Discord.
 - Hides the Discord status card while paused so it does not leave a stale timer up, while keeping Listen Along viewers connected and remembering your total listened time for up to 5 minutes.
-- Optionally hosts a Listen Along and Watch Together web page over a Cloudflare Quick Tunnel (disabled by default; enable it in the extension Settings) so friends can click the Discord button and join with no browser extension installed. Viewers can switch between compact audio mode and 16:9 video mode without reloading, adjust their own volume, and stay synced to your seeks, playback speed, and pauses. Discord also shows how many listeners are connected.
+- Optionally hosts a Listen Along and Watch Together web page over a Cloudflare Quick Tunnel (disabled by default; enable it in the extension Settings, with an optional Room Password) so friends can click the Discord button and join with no browser extension installed. Viewers can switch between compact audio mode and 16:9 video mode without reloading, adjust their own volume, and stay synced to your seeks, playback speed, and pauses. Discord also shows how many listeners are connected.
 - Detects 24/7 YouTube Music livestreams via YouTube metadata (`isLiveNow`) and tracks the live edge so rewinding hours back in DVR or jumping back to live stays in sync.
 - Ignores YouTube ad segments (`.ad-showing`) so ads do not replace your Discord status or broadcast ad durations.
 - Includes a toolbar popup with artwork, a scrubbable progress bar, Play/Pause/Prev/Next buttons, Stop/Resume RPC, a Listen Along toggle, and an opt-in switch for regular `youtube.com` videos.
@@ -39,8 +39,8 @@ Get-FileHash -Algorithm SHA256 .\ytm-rpc-setup.exe
 
 <!-- LATEST_VERIFICATION_START -->
 - Latest release (`v1.3.0`, `ytm-rpc-setup.exe`)
-  - SHA-256: `536da0566fed7a1a8438fcb667ac72e9997e4f603d7b65cf0e69e2387c3d9f63`
-  - VirusTotal: [View report](https://www.virustotal.com/gui/file/536da0566fed7a1a8438fcb667ac72e9997e4f603d7b65cf0e69e2387c3d9f63)
+  - SHA-256: `ff24195baf9480840fcd48f4d6b92f94f123ff3c3c6ec7b151e955975d9a5efc`
+  - VirusTotal: [View report](https://www.virustotal.com/gui/file/ff24195baf9480840fcd48f4d6b92f94f123ff3c3c6ec7b151e955975d9a5efc)
 <!-- LATEST_VERIFICATION_END -->
 
 `ytm-rpc-setup.exe` is an unsigned PyInstaller (`--onefile`) binary built from the source in this repo. Unsigned PyInstaller builds often trigger false positives on a few minor antivirus engines, so you can inspect the code or build it yourself if you prefer.

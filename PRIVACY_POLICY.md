@@ -28,7 +28,7 @@ The Extension **does not** read your browsing history, bookmarks, cookies, passw
 
 ## 4. Data Storage
 
-- **Browser Extension:** Uses `chrome.storage.local` / `browser.storage.local` solely to remember your two local preferences (`listenAlong` and `youtubeEnabled`). Nothing is synced to remote servers, and all extension storage is deleted immediately when you uninstall the Extension.
+- **Browser Extension:** Uses `chrome.storage.local` / `browser.storage.local` solely to remember your local preferences (`listenAlong`, `youtubeEnabled`, and optional `roomPasswordEnabled` / `roomPassword`). Nothing is synced to remote servers, and all extension storage is deleted immediately when you uninstall the Extension.
 - **Local Companion App (`%APPDATA%\ytm-rpc`):** Stores only local operational files (`config.json` user settings, `session.json` 5-minute paused listening timer, size-capped rotating `ytm_bridge.log` diagnostic logs, and a random per-session `.ipc_token` for local process authentication). These files stay strictly on your device and are never uploaded.
 
 ## 5. Data Sharing & Third Parties

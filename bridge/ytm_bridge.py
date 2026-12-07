@@ -146,7 +146,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .join-artist{font-size:12px;color:#999;text-align:center;}
 .join-btn{margin-top:6px;padding:13px 32px;background:#ff1a1a;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:800;cursor:pointer;letter-spacing:.3px;transition:background .15s;}
 .join-btn:hover{background:#e00;}
+.join-btn:disabled{opacity:.6;cursor:wait;}
 .join-hint{font-size:10px;color:#555;text-align:center;}
+.pw-box{display:none;flex-direction:column;align-items:center;gap:8px;width:100%;max-width:260px;}
+.pw-box.show{display:flex;}
+.pw-input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #303030;background:#161616;color:#fff;font-size:13px;outline:none;text-align:center;transition:border-color .15s;}
+.pw-input:focus{border-color:#ff3333;}
+.pw-err{font-size:11px;color:#ff6b6b;text-align:center;line-height:1.4;min-height:15px;max-width:270px;}
 .credits{display:flex;align-items:center;justify-content:center;gap:10px;font-size:11px;color:#666;}
 .credits a{display:inline-flex;align-items:center;gap:4px;color:#777;text-decoration:none;transition:color .15s;}
 .credits a:hover{color:#ddd;}
@@ -156,11 +162,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 <body>
 <div class="card" id="card">
   <div class="join-overlay" id="join-overlay">
-    <div class="join-icon">&#127925;</div>
+    <div class="join-icon" id="join-icon">&#127925;</div>
     <div class="join-song" id="join-song">Waiting for stream&hellip;</div>
     <div class="join-artist" id="join-artist"></div>
+    <div class="pw-box" id="pw-box">
+      <input id="pw-input" class="pw-input" type="password" maxlength="64" autocomplete="off" placeholder="Room password">
+      <div class="pw-err" id="pw-err"></div>
+    </div>
     <button id="join-btn" class="join-btn">&#9654;&nbsp;Join Stream</button>
-    <div class="join-hint">Audio &amp; video start when you tap Join</div>
+    <div class="join-hint" id="join-hint">Audio &amp; video start when you tap Join</div>
   </div>
   <div class="art-wrap">
     <img id="art" alt="">
@@ -197,6 +207,7 @@ var localCur=0,localDur=0,localPaused=true,localLive=false,localSource='ytmusic'
 var hostBehindLive=0,hostDvrWindow=0,liveEdgeBase=null,liveEdgeTs=0,liveCalibrated=false;
 var pendingBufferSync=false,lastSeekAt=0,activeRate=1,embedFailed=false;
 var videoMode=false,userModeChoice=null,savedVol=100,isMuted=false;
+var authRequired=false,authed=true,wantsJoin=false,sessionPw='';
 try{var sv=parseInt(localStorage.getItem('ytm_vol'),10);if(!isNaN(sv)&&sv>=0&&sv<=100)savedVol=sv;}catch(_){}
 var SEEK_LEAD_SEC=0.25,SEEK_COOLDOWN_MS=4000,BIG_JUMP_SEC=6.0,BIG_JUMP_COOLDOWN_MS=1000,HARD_SEEK_SEC=2.2,BUFFER_SYNC_MIN_SEC=0.55;
 var LIVE_EDGE_TOL_SEC=15;
@@ -516,7 +527,58 @@ window.onYouTubeIframeAPIReady=function(){
   });
 };
 
+function showPasswordLock(errMsg){
+  authRequired=true;authed=false;wantsJoin=false;
+  var box=qs('#pw-box'),err=qs('#pw-err'),inp=qs('#pw-input'),btn=qs('#join-btn');
+  if(box)box.classList.add('show');
+  if(err)err.textContent=errMsg||'';
+  if(btn){btn.disabled=false;btn.textContent='\u25b6\u00a0Join Stream';}
+  qs('#join-icon').textContent='\ud83d\udd12';
+  qs('#join-song').textContent='Password Required';
+  qs('#join-artist').textContent='Enter the room password to join';
+  qs('#join-hint').textContent='Ask the host for the room password';
+  qs('#join-overlay').classList.remove('hidden');
+  if(inp){inp.value='';try{inp.focus();}catch(_){}}
+}
+
+function clearPlaybackForLock(reason){
+  joined=false;pendingState=null;currentVid=null;localPaused=true;localLive=false;
+  hostRate=1;hostBehindLive=0;hostDvrWindow=0;liveCalibrated=false;liveEdgeBase=null;
+  pendingBufferSync=false;sessionPw='';
+  setRateSafe(1);
+  if(player&&playerReady){try{player.stopVideo();}catch(_){}}
+  qs('#song').textContent='Room locked';
+  qs('#artist').textContent='\u2014';
+  qs('#pfill').style.width='0%';
+  qs('#tcur').textContent='0:00';qs('#tdur').textContent='0:00';
+  qs('#sync').textContent='Enter password to join';
+  qs('#sync').className='sync-status paused';
+  qs('#pulse').className='pulse-ring';
+  var a=qs('#art');a.removeAttribute('src');a.style.display='none';qs('#art-ph').style.display='flex';
+  var ol=qs('#open-link');ol.href='https://music.youtube.com';ol.textContent='Open in YouTube Music \u2197';
+  showPasswordLock(reason||'Host changed the password. Please enter the new password to join stream.');
+}
+
 function joinStream(){
+  if(authRequired&&!authed){
+    var inp=qs('#pw-input'),err=qs('#pw-err'),btn=qs('#join-btn');
+    var pw=inp?inp.value:'';
+    if(!pw){
+      if(err)err.textContent='Please enter the password.';
+      if(inp)try{inp.focus();}catch(_){}
+      return;
+    }
+    if(!ws||ws.readyState!==1){
+      if(err)err.textContent='Not connected yet. Please wait\u2026';
+      return;
+    }
+    wantsJoin=true;
+    sessionPw=pw;
+    if(err)err.textContent='';
+    if(btn){btn.disabled=true;btn.textContent='Checking\u2026';}
+    try{ws.send(JSON.stringify({type:'AUTH',password:pw}));}catch(_){}
+    return;
+  }
   joined=true;
   qs('#join-overlay').classList.add('hidden');
   if(userModeChoice===null)setVideoMode(localSource==='youtube',false);
@@ -622,6 +684,42 @@ function connect(){
   ws.onopen=function(){connEl.textContent='Connected';connEl.className='conn connected';};
   ws.onmessage=function(e){
     var state;try{state=JSON.parse(e.data);}catch(_){return;}
+    if(state.type==='AUTH_REQUIRED'){
+      if(joined&&sessionPw&&ws&&ws.readyState===1){
+        try{ws.send(JSON.stringify({type:'AUTH',password:sessionPw}));}catch(_){}
+        return;
+      }
+      showPasswordLock('');
+      return;
+    }
+    if(state.type==='AUTH_FAIL'){
+      sessionPw='';
+      wantsJoin=false;
+      if(joined){
+        clearPlaybackForLock(state.reason||'Incorrect password.');
+      } else {
+        var btn=qs('#join-btn'),err=qs('#pw-err'),inp=qs('#pw-input');
+        if(btn){btn.disabled=false;btn.textContent='\u25b6\u00a0Join Stream';}
+        if(err)err.textContent=state.reason||'Incorrect password.';
+        if(inp){try{inp.focus();inp.select();}catch(_){}}
+      }
+      return;
+    }
+    if(state.type==='AUTH_REVOKED'){
+      clearPlaybackForLock(state.reason);
+      return;
+    }
+    if(state.type==='AUTH_OK'){
+      authRequired=false;authed=true;
+      var box=qs('#pw-box'),err=qs('#pw-err'),btn=qs('#join-btn');
+      if(box)box.classList.remove('show');
+      if(err)err.textContent='';
+      if(btn){btn.disabled=false;btn.textContent='\u25b6\u00a0Join Stream';}
+      qs('#join-icon').textContent='\ud83c\udfb5';
+      qs('#join-hint').textContent='Audio & video start when you tap Join';
+      if(wantsJoin){wantsJoin=false;joinStream();}
+      return;
+    }
     evtCount++;updateDebugReadout();
     if(state.type==='CLEAR'){
       localPaused=true;
@@ -647,8 +745,9 @@ function connect(){
   ws.onerror=function(){};
   ws.onclose=function(){connEl.textContent='Reconnecting\u2026';connEl.className='conn error';setTimeout(connect,2000);};
 }
-var joinBtn=qs('#join-btn'),modeBtn=qs('#mode-btn'),volBtn=qs('#vol-btn'),volSlider=qs('#vol-slider');
+var joinBtn=qs('#join-btn'),modeBtn=qs('#mode-btn'),volBtn=qs('#vol-btn'),volSlider=qs('#vol-slider'),pwInput=qs('#pw-input');
 if(joinBtn)joinBtn.addEventListener('click',joinStream);
+if(pwInput)pwInput.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();joinStream();}});
 if(modeBtn)modeBtn.addEventListener('click',toggleVideoMode);
 if(volBtn)volBtn.addEventListener('click',toggleMute);
 if(volSlider)volSlider.addEventListener('input',function(){onVolumeChange(this.value);});
@@ -764,7 +863,24 @@ def _safe_float(val, default: float = 0.0, lo: float = 0.0, hi: float = 864000.0
         return default
     return max(lo, min(hi, f))
 
+def _hash_room_password(raw_pw) -> bytes | None:
+    """Normalize (strip control chars, cap 64 chars) and SHA-256 hash a room password."""
+    if not isinstance(raw_pw, str):
+        return None
+    cleaned = _CTRL_CHARS_RE.sub("", raw_pw)[:64]
+    if not cleaned:
+        return None
+    return hashlib.sha256(cleaned.encode("utf-8")).digest()
+
+
 # WebSocket + HTTP Sync Server
+
+AUTH_MAX_ATTEMPTS = 5
+AUTH_WINDOW_SEC = 60.0
+AUTH_LOCKOUT_SEC = 30.0
+AUTH_MAX_TRACKED_IPS = 500
+AUTH_REVOKED_REASON = "Host changed the password. Please enter the new password to join stream."
+
 
 class SyncServer:
     """WebSocket + HTTP server on a single port.
@@ -775,7 +891,10 @@ class SyncServer:
     def __init__(self, port: int = 28452):
         self.port = port
         self._clients: set = set()
+        self._pending_clients: set = set()
         self._clients_lock = threading.Lock()
+        self._password_hash: bytes | None = None
+        self._auth_failures: dict = {}
         self.current_state: dict | None = None
         self._state_mono: float = 0.0
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -786,6 +905,115 @@ class SyncServer:
     def listener_count(self) -> int:
         with self._clients_lock:
             return len(self._clients)
+
+    @property
+    def is_password_protected(self) -> bool:
+        with self._clients_lock:
+            return self._password_hash is not None
+
+    def set_room_password(self, enabled: bool, password: str = ""):
+        new_hash = _hash_room_password(password) if enabled else None
+        revoked = []
+        promoted = []
+        with self._clients_lock:
+            if new_hash == self._password_hash:
+                return
+            old_hash = self._password_hash
+            self._password_hash = new_hash
+            self._auth_failures.clear()
+            if new_hash is not None:
+                revoked = list(self._clients)
+                self._clients.clear()
+                self._pending_clients.update(revoked)
+            elif old_hash is not None:
+                promoted = list(self._pending_clients)
+                self._pending_clients.clear()
+                self._clients.update(promoted)
+
+        if new_hash is not None:
+            log.info(f"Room password {'changed' if old_hash else 'enabled'} (revoked {len(revoked)} listener(s))")
+            if revoked and self._loop and not self._loop.is_closed():
+                payload = json.dumps({"type": "AUTH_REVOKED", "reason": AUTH_REVOKED_REASON}, ensure_ascii=False)
+                asyncio.run_coroutine_threadsafe(self._send_many_async(revoked, [payload]), self._loop)
+            if revoked:
+                self._schedule_listener_notify()
+        else:
+            log.info(f"Room password disabled (unlocked {len(promoted)} waiting client(s))")
+            if promoted and self._loop and not self._loop.is_closed():
+                msgs = [json.dumps({"type": "AUTH_OK"}, ensure_ascii=False)]
+                snap = self._live_snapshot()
+                if snap:
+                    msgs.append(json.dumps(snap, ensure_ascii=False))
+                asyncio.run_coroutine_threadsafe(self._send_many_async(promoted, msgs), self._loop)
+            if promoted:
+                self._schedule_listener_notify()
+
+    async def _send_many_async(self, targets: list, payloads: list[str]):
+        for data in payloads:
+            await asyncio.gather(*[c.send(data) for c in targets], return_exceptions=True)
+
+    def _client_ip(self, websocket) -> str:
+        try:
+            req = getattr(websocket, "request", None)
+            if req is not None:
+                cf_ip = req.headers.get("CF-Connecting-IP")
+                if cf_ip:
+                    return str(cf_ip).strip()[:64]
+        except Exception:
+            pass
+        addr = getattr(websocket, "remote_address", None)
+        if isinstance(addr, (tuple, list)) and addr:
+            return str(addr[0])[:64]
+        return "unknown"
+
+    def _try_authenticate(self, websocket, raw_password) -> tuple[bool, str, int]:
+        """Atomically verify password and promote websocket from _pending_clients to _clients."""
+        ip = self._client_ip(websocket)
+        now = time.monotonic()
+        with self._clients_lock:
+            expected = self._password_hash
+            if expected is None:
+                self._pending_clients.discard(websocket)
+                self._clients.add(websocket)
+                return True, "", 0
+
+            # Prune stale rate-limit entries to keep memory strictly bounded
+            if len(self._auth_failures) >= AUTH_MAX_TRACKED_IPS:
+                stale = [
+                    k for k, (_cnt, start, lock_until) in self._auth_failures.items()
+                    if lock_until <= now and (now - start) > AUTH_WINDOW_SEC
+                ]
+                for k in stale:
+                    self._auth_failures.pop(k, None)
+                if len(self._auth_failures) >= AUTH_MAX_TRACKED_IPS:
+                    oldest_key = min(self._auth_failures, key=lambda k: self._auth_failures[k][1])
+                    self._auth_failures.pop(oldest_key, None)
+
+            cnt, win_start, lock_until = self._auth_failures.get(ip, (0, now, 0.0))
+            if lock_until > now:
+                rem = max(1, int(math.ceil(lock_until - now)))
+                return False, f"Too many wrong attempts. Try again in {rem}s.", rem
+
+            if (now - win_start) > AUTH_WINDOW_SEC:
+                cnt = 0
+                win_start = now
+
+            cand = _hash_room_password(raw_password)
+            if cand is not None and hmac.compare_digest(cand, expected):
+                self._auth_failures.pop(ip, None)
+                self._pending_clients.discard(websocket)
+                self._clients.add(websocket)
+                return True, "", 0
+
+            cnt += 1
+            if cnt >= AUTH_MAX_ATTEMPTS:
+                lock_until = now + AUTH_LOCKOUT_SEC
+                self._auth_failures[ip] = (0, now, lock_until)
+                rem = int(AUTH_LOCKOUT_SEC)
+                return False, f"Too many wrong attempts. Try again in {rem}s.", rem
+
+            self._auth_failures[ip] = (cnt, win_start, 0.0)
+            return False, "Incorrect password.", 0
 
     def _schedule_listener_notify(self):
         cb = self.on_listeners_changed
@@ -852,29 +1080,72 @@ class SyncServer:
 
     async def _ws_handler(self, websocket):
         peer = str(websocket.remote_address)
+        needs_auth = False
         with self._clients_lock:
-            if len(self._clients) >= MAX_WS_CLIENTS:
+            if (len(self._clients) + len(self._pending_clients)) >= MAX_WS_CLIENTS:
                 log.warning(f"WS client limit reached ({MAX_WS_CLIENTS}), rejecting {peer}")
                 await websocket.close(code=1013, reason="Server busy")
                 return
-            self._clients.add(websocket)
+            if self._password_hash is not None:
+                self._pending_clients.add(websocket)
+                needs_auth = True
+            else:
+                self._clients.add(websocket)
             count = len(self._clients)
-        log.info(f"WS client connected: {peer} — {count} total")
-        self._schedule_listener_notify()
+        if needs_auth:
+            log.info(f"WS client connected (awaiting password): {peer}")
+        else:
+            log.info(f"WS client connected: {peer} — {count} total")
+            self._schedule_listener_notify()
         try:
-            snap = self._live_snapshot()
-            if snap:
-                await websocket.send(json.dumps(snap, ensure_ascii=False))
-            async for _ in websocket:
-                pass
+            if needs_auth:
+                await websocket.send(json.dumps({"type": "AUTH_REQUIRED"}, ensure_ascii=False))
+            else:
+                snap = self._live_snapshot()
+                if snap:
+                    await websocket.send(json.dumps(snap, ensure_ascii=False))
+            async for raw in websocket:
+                if not isinstance(raw, str):
+                    continue
+                try:
+                    msg = json.loads(raw)
+                except Exception:
+                    continue
+                if not isinstance(msg, dict) or msg.get("type") != "AUTH":
+                    continue
+                with self._clients_lock:
+                    already_authed = websocket in self._clients
+                if already_authed:
+                    await websocket.send(json.dumps({"type": "AUTH_OK"}, ensure_ascii=False))
+                    continue
+                ok, reason, retry_after = self._try_authenticate(websocket, msg.get("password"))
+                if ok:
+                    log.info(f"WS client authenticated: {peer}")
+                    await websocket.send(json.dumps({"type": "AUTH_OK"}, ensure_ascii=False))
+                    snap = self._live_snapshot()
+                    if snap:
+                        await websocket.send(json.dumps(snap, ensure_ascii=False))
+                    self._schedule_listener_notify()
+                else:
+                    fail_msg = {"type": "AUTH_FAIL", "reason": reason}
+                    if retry_after:
+                        fail_msg["retryAfter"] = retry_after
+                    await websocket.send(json.dumps(fail_msg, ensure_ascii=False))
         except Exception:
             pass
         finally:
+            was_authed = False
             with self._clients_lock:
-                self._clients.discard(websocket)
+                if websocket in self._clients:
+                    self._clients.discard(websocket)
+                    was_authed = True
+                self._pending_clients.discard(websocket)
                 count = len(self._clients)
-            log.info(f"WS client disconnected: {peer} — {count} remaining")
-            self._schedule_listener_notify()
+            if was_authed:
+                log.info(f"WS client disconnected: {peer} — {count} remaining")
+                self._schedule_listener_notify()
+            else:
+                log.info(f"WS unauthenticated client disconnected: {peer}")
 
     # HTTP request handler
 
@@ -931,7 +1202,10 @@ class SyncServer:
             return None  # let WebSocket upgrade proceed
 
         if path == "/state":
-            snap = self._live_snapshot() or {"type": "CLEAR"}
+            if self.is_password_protected:
+                snap = {"type": "LOCKED"}
+            else:
+                snap = self._live_snapshot() or {"type": "CLEAR"}
             body = json.dumps(snap, ensure_ascii=False).encode("utf-8")
             headers = Headers([
                 ("Content-Type",           "application/json; charset=utf-8"),
@@ -1556,7 +1830,7 @@ def reconnect_loop(rpc: DiscordRPC, stop: threading.Event):
 
 # Master / Slave UDP IPC authentication
 
-_ALLOWED_UDP_MSG_TYPES = {"UPDATE", "CLEAR", "TUNNEL_ON", "TUNNEL_OFF"}
+_ALLOWED_UDP_MSG_TYPES = {"UPDATE", "CLEAR", "TUNNEL_ON", "TUNNEL_OFF", "SET_PASSWORD"}
 
 
 def _write_ipc_token(token: str):
@@ -1731,6 +2005,9 @@ def main():
                 _sync_server.broadcast({"type": "CLEAR"})
             if rpc:
                 rpc.update()
+        elif mtype == "SET_PASSWORD":
+            if _sync_server is not None:
+                _sync_server.set_room_password(bool(msg.get("enabled")), msg.get("password") or "")
 
     while True:
         try:

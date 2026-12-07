@@ -2,7 +2,7 @@
 ## Date: 2026-12-07 (v1.3.0 - Official Store Links, Opt-In Listen Along & Cleanup)
 
 ### Added & Changed
-- **Opt-In Listen Along (Default Off):** Listen Along now defaults to `false` across the bridge (`ytm_bridge.py`) and browser extension (`background.js`, `popup.js`) so `cloudflared.exe` does not auto-launch until the user turns Listen Along on in Settings. Re-enabling restores saved preference automatically on `READY`.
+- **Opt-In Listen Along & Optional Room Password:** Listen Along now defaults to `false` across the bridge (`ytm_bridge.py`) and browser extension (`background.js`, `popup.js`) so `cloudflared.exe` does not auto-launch until the user turns Listen Along on in Settings. Also added an optional **Room Password** toggle under Listen Along (saved locally in browser storage, enforced server-side on both `/state` and `/ws` with SHA-256 constant-time checks, 5-try brute-force lockout, and immediate kick + prompt if the host changes the password mid-stream).
 - **Credits & Links:** Added subtle "YTM-RPC by Rika" / "by Rika" credits with GitHub and Buy Me a Coffee SVG icons to both the Listen Along web player and the extension popup footer.
 - **Direct Store Install Buttons & Companion Download Link:** Updated `installer.py` so "Install (Chromium)" and "Install (Firefox)" open the official Chrome Web Store and Firefox Add-ons pages directly. Added a "Download Companion" button to the extension popup's Companion App Required card.
 - **UI & Performance Polish:**

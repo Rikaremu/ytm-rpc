@@ -12,22 +12,40 @@ let reconnectDelay = 5000;
 let reconnectTimer = null;
 
 // Persisted settings
-let settings = { listenAlong: false, youtubeEnabled: false };
+let settings = {
+  listenAlong: false,
+  youtubeEnabled: false,
+  roomPasswordEnabled: false,
+  roomPassword: "",
+};
+
+function syncBridgeSettings() {
+  postToNative({
+    type: "SET_PASSWORD",
+    enabled: Boolean(settings.roomPasswordEnabled),
+    password: typeof settings.roomPassword === "string" ? settings.roomPassword : "",
+  });
+  postToNative({ type: settings.listenAlong ? "TUNNEL_ON" : "TUNNEL_OFF" });
+}
 
 _br.storage.local.get("settings", (r) => {
   if (_br.runtime.lastError) return;
   if (r && r.settings) settings = Object.assign(settings, r.settings);
   if (bridgeConnected) {
-    postToNative({ type: settings.listenAlong ? "TUNNEL_ON" : "TUNNEL_OFF" });
+    syncBridgeSettings();
   }
 });
 
 function saveSettings() {
   _br.storage.local.set({ settings });
+  const tabSettings = {
+    listenAlong: Boolean(settings.listenAlong),
+    youtubeEnabled: Boolean(settings.youtubeEnabled),
+  };
   _br.tabs.query({ url: YTM_TAB_URLS }, (tabs) => {
     if (_br.runtime.lastError || !tabs) return;
     for (const tab of tabs) {
-      _br.tabs.sendMessage(tab.id, { type: "SETTINGS_UPDATED", settings }, () => {
+      _br.tabs.sendMessage(tab.id, { type: "SETTINGS_UPDATED", settings: tabSettings }, () => {
         if (_br.runtime.lastError) {} // ignore tabs without active content script
       });
     }
@@ -71,7 +89,7 @@ function connectNative() {
       reconnectDelay = 5000;
     }
     if (msg.type === "READY") {
-      postToNative({ type: settings.listenAlong ? "TUNNEL_ON" : "TUNNEL_OFF" });
+      syncBridgeSettings();
       if (currentState && !rpcStopped) {
         postToNative({ type: "UPDATE", data: currentState });
       }
@@ -156,7 +174,10 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== "string") return;
 
   if (msg.type === "GET_SETTINGS") {
-    sendResponse(settings);
+    sendResponse({
+      listenAlong: Boolean(settings.listenAlong),
+      youtubeEnabled: Boolean(settings.youtubeEnabled),
+    });
     return true;
   }
 
@@ -224,7 +245,22 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "POPUP_SET_LISTEN_ALONG") {
     settings.listenAlong = Boolean(msg.value);
     saveSettings();
-    postToNative({ type: settings.listenAlong ? "TUNNEL_ON" : "TUNNEL_OFF" });
+    syncBridgeSettings();
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === "POPUP_SET_ROOM_PASSWORD") {
+    settings.roomPasswordEnabled = Boolean(msg.enabled);
+    if (typeof msg.password === "string") {
+      settings.roomPassword = msg.password.slice(0, 64);
+    }
+    saveSettings();
+    postToNative({
+      type: "SET_PASSWORD",
+      enabled: settings.roomPasswordEnabled,
+      password: settings.roomPassword,
+    });
     sendResponse({ ok: true });
     return true;
   }
