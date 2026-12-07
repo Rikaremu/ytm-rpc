@@ -1967,6 +1967,19 @@ def main():
             with _tunnel_lock:
                 _tunnel_starting = False
 
+    slave_was_playing = False
+
+    def forward_to_master(msg_obj):
+        try:
+            tok = _read_ipc_token()
+            if tok:
+                envelope = {"token": tok, "msg": msg_obj}
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s.sendto(json.dumps(envelope).encode("utf-8"), ("127.0.0.1", SYNC_PORT))
+                s.close()
+        except Exception as e:
+            log.error(f"Failed to forward msg: {e}")
+
     def shutdown(sig=None, frame=None):
         log.info("Shutting down...")
         if is_master:
@@ -1978,6 +1991,8 @@ def main():
                     rpc.disconnect()
             except Exception:
                 pass
+        elif slave_was_playing:
+            forward_to_master({"type": "CLEAR"})
         sys.exit(0)
 
     signal.signal(signal.SIGTERM, shutdown)
@@ -2028,15 +2043,13 @@ def main():
                 handle_msg(msg)
                 send_message({"type": "OK"})
             else:
-                try:
-                    tok = _read_ipc_token()
-                    if tok:
-                        envelope = {"token": tok, "msg": msg}
-                        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                        s.sendto(json.dumps(envelope).encode("utf-8"), ("127.0.0.1", SYNC_PORT))
-                        s.close()
-                except Exception as e:
-                    log.error(f"Failed to forward msg: {e}")
+                mtype = msg.get("type")
+                if mtype == "UPDATE":
+                    data = msg.get("data") or {}
+                    slave_was_playing = not bool(data.get("paused", True))
+                elif mtype == "CLEAR":
+                    slave_was_playing = False
+                forward_to_master(msg)
                 send_message({"type": "OK"})
 
         except KeyboardInterrupt:

@@ -169,6 +169,29 @@ function isAllowedYouTubeUrl(rawUrl) {
   }
 }
 
+function clearActivePlayback() {
+  activeTabId = null;
+  currentState = null;
+  if (bridgeConnected || port) {
+    postToNative({ type: "CLEAR" });
+  }
+}
+
+_br.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === activeTabId) {
+    clearActivePlayback();
+  }
+});
+
+_br.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (tabId !== activeTabId) return;
+  const url = changeInfo.url || (tab && tab.url);
+  if ((changeInfo.url && !isAllowedYouTubeUrl(changeInfo.url)) ||
+      (changeInfo.status === "loading" && (!url || !isAllowedYouTubeUrl(url)))) {
+    clearActivePlayback();
+  }
+});
+
 _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!sender || sender.id !== _br.runtime.id) return;
   if (!msg || typeof msg.type !== "string") return;

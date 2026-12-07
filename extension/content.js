@@ -320,6 +320,17 @@
   setInterval(sendUpdate, 3000);
   setTimeout(() => sendUpdate(true), 2500);
 
+  window.addEventListener("pagehide", () => {
+    if (lastSent && lastSent.type === "STATE") {
+      lastSent = null;
+      try {
+        _br.runtime.sendMessage({ type: "CLEAR" }, () => {
+          if (_br.runtime.lastError) {}
+        });
+      } catch (e) {}
+    }
+  });
+
   _br.runtime.onMessage.addListener((msg, _s, sendResponse) => {
     if (msg.type === "GET_STATE") { sendResponse(getState()); return true; }
     if (msg.type === "RESUME")    { sendUpdate(true); }
