@@ -1,5 +1,5 @@
 # YTM-RPC Project Changelog
-## Date: 2026-12-06 (v1.3.0 - Prepared Locally)
+## Date: 2026-12-07 (v1.3.0 - Official Store Links, Opt-In Listen Along & Cleanup)
 
 ### Added & Changed
 - **Opt-In Listen Along (Default Off):** Listen Along now defaults to `false` across the bridge (`ytm_bridge.py`) and browser extension (`background.js`, `popup.js`) so `cloudflared.exe` does not auto-launch until the user turns Listen Along on in Settings. Re-enabling restores saved preference automatically on `READY`.
