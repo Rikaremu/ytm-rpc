@@ -23,7 +23,7 @@ def find_asset(name):
 
 APPDATA       = os.environ.get("APPDATA", EXE_DIR)
 INSTALL_DIR   = os.path.join(APPDATA, "ytm-rpc")
-APP_VERSION   = "1.3.2"
+APP_VERSION   = "1.3.2.1"
 VERSION_FILE  = os.path.join(INSTALL_DIR, "version.txt")
 HOST_DIR      = os.path.join(APPDATA, "Mozilla", "NativeMessagingHosts")
 MANIFEST_PATH = os.path.join(HOST_DIR, "ytm_rpc_host.json")
@@ -46,6 +46,7 @@ NATIVE_HOST_REG_KEYS = [
     r"Software\Google\Chrome\NativeMessagingHosts\ytm_rpc_host",
     r"Software\Microsoft\Edge\NativeMessagingHosts\ytm_rpc_host",
     r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\ytm_rpc_host",
+    r"Software\Vivaldi\NativeMessagingHosts\ytm_rpc_host",
 ]
 FF_MANIFEST_PATH     = os.path.join(HOST_DIR, "ytm_rpc_host_ff.json")
 CHROME_MANIFEST_PATH = os.path.join(HOST_DIR, "ytm_rpc_host_chrome.json")
@@ -104,10 +105,20 @@ def has_local_install_files():
 
 def chromium_profile_roots():
     local = os.environ.get("LOCALAPPDATA", "")
+    roaming = os.environ.get("APPDATA", "")
     return {
         "Chrome": os.path.join(local, "Google", "Chrome", "User Data"),
         "Edge": os.path.join(local, "Microsoft", "Edge", "User Data"),
         "Brave": os.path.join(local, "BraveSoftware", "Brave-Browser", "User Data"),
+        "Vivaldi": os.path.join(local, "Vivaldi", "User Data"),
+        "Opera": os.path.join(roaming, "Opera Software", "Opera Stable"),
+        "Opera GX": os.path.join(roaming, "Opera Software", "Opera GX Stable"),
+    }
+
+def gecko_profile_roots():
+    return {
+        "Firefox": FF_PROFILES,
+        "Zen": os.path.join(APPDATA, "zen", "Profiles"),
     }
 
 def _norm_path(p):
@@ -210,6 +221,9 @@ def scan_chromium_extensions():
         try:
             profiles = [d for d in os.listdir(base_path) if d == "Default" or d.startswith("Profile ")]
         except Exception: continue
+        # Opera and Opera GX store Preferences and Extensions directly in the root folder
+        if any(os.path.isfile(os.path.join(base_path, pf)) for pf in ("Secure Preferences", "Preferences")):
+            profiles.insert(0, "")
         for prof in profiles:
             for pref_name in ("Secure Preferences", "Preferences"):
                 pref_path = os.path.join(base_path, prof, pref_name)
@@ -240,13 +254,15 @@ def scan_chromium_extensions():
 
 def get_installed_extensions():
     installed = []
-    if os.path.exists(FF_PROFILES):
-        try:
-            for prof in os.listdir(FF_PROFILES):
-                if os.path.exists(os.path.join(FF_PROFILES, prof, "extensions", EXT_XPI_NAME)):
-                    installed.append("Firefox")
-                    break
-        except Exception: pass
+    for browser_name, prof_root in gecko_profile_roots().items():
+        if os.path.isdir(prof_root):
+            try:
+                for prof in os.listdir(prof_root):
+                    if os.path.exists(os.path.join(prof_root, prof, "extensions", EXT_XPI_NAME)):
+                        installed.append(browser_name)
+                        break
+            except Exception:
+                pass
 
     chromium_browsers, _ = scan_chromium_extensions()
     installed.extend(chromium_browsers)
@@ -344,14 +360,10 @@ def do_install(log):
         json.dump(manifest_ff, f, indent=2)
     log(f"Generated Firefox manifest: {FF_MANIFEST_PATH}")
     sync_chrome_host_manifest(log)
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Mozilla\NativeMessagingHosts\ytm_rpc_host") as k:
-        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, FF_MANIFEST_PATH)
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Google\Chrome\NativeMessagingHosts\ytm_rpc_host") as k:
-        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, CHROME_MANIFEST_PATH)
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Edge\NativeMessagingHosts\ytm_rpc_host") as k:
-        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, CHROME_MANIFEST_PATH)
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\ytm_rpc_host") as k:
-        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, CHROME_MANIFEST_PATH)
+    for reg_key in NATIVE_HOST_REG_KEYS:
+        target_manifest = FF_MANIFEST_PATH if reg_key == REGISTRY_KEY else CHROME_MANIFEST_PATH
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, reg_key) as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, target_manifest)
     log("Registered native host keys in Windows Registry (HKCU).")
     with open(VERSION_FILE, "w", encoding="utf-8") as f:
         f.write(APP_VERSION + "\n")
@@ -572,7 +584,8 @@ class App(tk.Tk):
         
         available_chromium = [name for name, path in chromium_profile_roots().items() if os.path.exists(path)]
         
-        show_ff = "Firefox" not in exts
+        available_gecko = [name for name, path in gecko_profile_roots().items() if os.path.isdir(path)]
+        show_ff = (not available_gecko and "Firefox" not in exts) or any(b not in exts for b in available_gecko)
         show_chr = False
         if len(available_chromium) > 0:
             if not all(b in exts for b in available_chromium):
@@ -677,7 +690,8 @@ class App(tk.Tk):
         available_chromium = [name for name, path in chromium_profile_roots().items() if os.path.exists(path)]
         exts = get_installed_extensions()
         
-        show_ff = "Firefox" not in exts
+        available_gecko = [name for name, path in gecko_profile_roots().items() if os.path.isdir(path)]
+        show_ff = (not available_gecko and "Firefox" not in exts) or any(b not in exts for b in available_gecko)
         show_chr = False
         if len(available_chromium) > 0:
             if not all(b in exts for b in available_chromium):
@@ -751,7 +765,8 @@ class App(tk.Tk):
         available_chromium = [name for name, path in chromium_profile_roots().items() if os.path.exists(path)]
         exts = get_installed_extensions()
         
-        show_ff = "Firefox" not in exts
+        available_gecko = [name for name, path in gecko_profile_roots().items() if os.path.isdir(path)]
+        show_ff = (not available_gecko and "Firefox" not in exts) or any(b not in exts for b in available_gecko)
         show_chr = False
         if len(available_chromium) > 0:
             if not all(b in exts for b in available_chromium):

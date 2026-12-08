@@ -1,4 +1,9 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-08 (v1.3.2.1 - Vivaldi, Opera, Opera GX & Zen Browser Detection)
+
+### Added
+- **Expanded Browser Detection (`installer.py`):** Setup now auto-detects extensions in **Vivaldi**, **Opera**, **Opera GX** (including root-level Opera profile folders), and **Zen Browser** (`%APPDATA%\zen\Profiles`), and registers/cleans up Vivaldi's `HKCU\Software\Vivaldi\NativeMessagingHosts\ytm_rpc_host` registry key alongside Firefox, Chrome, Edge, and Brave.
+
 ## Date: 2026-12-08 (v1.3.2 - Multi-Tab Priority, Discord Reconnect Replay, Topic Cleanup & Bridge Update Notice)
 
 ### Added & Fixed
