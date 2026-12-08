@@ -53,6 +53,12 @@ Source: "{#StageDir}\THIRD_PARTY_LICENSES.txt"; DestDir: "{tmp}\ytm_setup_ui"; F
 Source: "{#StageDir}\ytm_rpc.ico"; DestDir: "{tmp}\ytm_setup_ui"; Flags: ignoreversion deleteafterinstall
 
 [Code]
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpReady then
+    WizardForm.NextButton.OnClick(WizardForm.NextButton);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;

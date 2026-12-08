@@ -40,8 +40,8 @@ Get-FileHash -Algorithm SHA256 .\ytm-rpc-setup.exe
 
 <!-- LATEST_VERIFICATION_START -->
 - Latest release (`v1.3.2.2`, `ytm-rpc-setup.exe`)
-  - SHA-256: `d8c98b01ee192653cbd5f618e49db8ca2acdd341aefec53cf9a0a68ac19ddfe6`
-  - VirusTotal: [View report](https://www.virustotal.com/gui/file/d8c98b01ee192653cbd5f618e49db8ca2acdd341aefec53cf9a0a68ac19ddfe6)
+  - SHA-256: `c6b6bde48caddb58bf2a7c83c62fc1666a1975fc64bef05889eacd7acc3bd679`
+  - VirusTotal: [View report](https://www.virustotal.com/gui/file/c6b6bde48caddb58bf2a7c83c62fc1666a1975fc64bef05889eacd7acc3bd679)
 <!-- LATEST_VERIFICATION_END -->
 
 `ytm-rpc-setup.exe` is an unsigned Inno Setup installer built from the source in this repo. Unsigned Windows binaries can occasionally trigger heuristic warnings on a few antivirus engines, so you can inspect the code or build it yourself using `packaging/build_release.py`.
