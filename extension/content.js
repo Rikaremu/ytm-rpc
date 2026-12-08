@@ -197,6 +197,7 @@
         artist = channelName.textContent.trim();
       }
     }
+    artist = artist.replace(/\s*-\s*Topic$/i, "").trim();
 
     const videoId = getCurrentVideoId(title, artist, artworkUrl);
     if (videoId) {

@@ -39,9 +39,9 @@ Get-FileHash -Algorithm SHA256 .\ytm-rpc-setup.exe
 ```
 
 <!-- LATEST_VERIFICATION_START -->
-- Latest release (`v1.3.1`, `ytm-rpc-setup.exe`)
-  - SHA-256: `56080b76897c5e1a905d0241f8292d2eaad2342b373b652b249ef0cc51deca9c`
-  - VirusTotal: [View report](https://www.virustotal.com/gui/file/56080b76897c5e1a905d0241f8292d2eaad2342b373b652b249ef0cc51deca9c)
+- Latest release (`v1.3.2`, `ytm-rpc-setup.exe`)
+  - SHA-256: `0dd01de0477227b3a486d63223a39e161c5f9a22bc80f062b62cba3bab544746`
+  - VirusTotal: [View report](https://www.virustotal.com/gui/file/0dd01de0477227b3a486d63223a39e161c5f9a22bc80f062b62cba3bab544746)
 <!-- LATEST_VERIFICATION_END -->
 
 `ytm-rpc-setup.exe` is an unsigned PyInstaller (`--onefile`) binary built from the source in this repo. Unsigned PyInstaller builds often trigger false positives on a few minor antivirus engines, so you can inspect the code or build it yourself if you prefer.

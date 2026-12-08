@@ -2,6 +2,19 @@ const _br = (typeof browser !== "undefined" ? browser : chrome);
 "use strict";
 
 const SAFE_ARTWORK_HOSTS = ["ytimg.com", "googleusercontent.com", "ggpht.com", "gstatic.com"];
+const MIN_BRIDGE_VERSION = "1.3.2";
+
+function isVersionOlder(current, required) {
+  if (!current || typeof current !== "string") return true;
+  const a = current.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const b = required.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const av = a[i] || 0, bv = b[i] || 0;
+    if (av < bv) return true;
+    if (av > bv) return false;
+  }
+  return false;
+}
 
 function isSafeArtworkUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string" || rawUrl.length > 512) return false;
@@ -64,7 +77,7 @@ function clearRoot() {
 
 // State
 let snapshot = null, snapshotAt = 0, manuallyClear = false, rafId = null;
-let bridgeConnected = true, bridgeError = null;
+let bridgeConnected = true, bridgeError = null, bridgeVersion = null;
 let settings = { listenAlong: false, youtubeEnabled: false, roomPasswordEnabled: false, roomPassword: "" };
 let showSettings = false;
 
@@ -139,6 +152,18 @@ function makeBridgeNotice(compact) {
     "Install the companion app, then open YouTube Music and play a track."
   ));
   return card;
+}
+
+function makeUpdateNotice() {
+  const banner = el("div", "update-banner");
+  const verInfo = bridgeVersion ? ` (v${bridgeVersion} -> v${MIN_BRIDGE_VERSION})` : ` (v${MIN_BRIDGE_VERSION})`;
+  banner.appendChild(el("div", "bridge-banner-text", "Companion app update available" + verInfo));
+  const link = el("a", "btn-update", "Update");
+  link.href = "https://github.com/Rikaremu/ytm-rpc/releases/latest";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  banner.appendChild(link);
+  return banner;
 }
 
 // Settings panel
@@ -318,6 +343,9 @@ function renderEmpty(cleared) {
     dot.className         = "dot off";
     hdrSub.textContent    = "Not playing";
     footerTxt.textContent = "Idle";
+    if (bridgeVersion && isVersionOlder(bridgeVersion, MIN_BRIDGE_VERSION)) {
+      root.appendChild(makeUpdateNotice());
+    }
     const wrap = el("div", "empty");
     wrap.appendChild(el("div", "empty-icon", "\uD83C\uDFB5"));
     wrap.appendChild(el("div", null, "No song playing"));
@@ -380,6 +408,8 @@ function renderPlayer(state, cleared) {
 
   if (!bridgeConnected) {
     root.appendChild(makeBridgeNotice(true));
+  } else if (bridgeVersion && isVersionOlder(bridgeVersion, MIN_BRIDGE_VERSION)) {
+    root.appendChild(makeUpdateNotice());
   }
 
   // Art
@@ -518,10 +548,12 @@ function poll() {
       }
       const state = resp.state, mc = Boolean(resp.manuallyClear);
       const prevBridge = bridgeConnected;
+      const prevBridgeVer = bridgeVersion;
       const prevMc = manuallyClear;
       if (resp.settings) settings = Object.assign(settings, resp.settings);
       bridgeConnected = Boolean(resp.bridgeConnected);
       bridgeError = resp.bridgeError || null;
+      bridgeVersion = typeof resp.bridgeVersion === "string" ? resp.bridgeVersion : null;
       manuallyClear = mc;
       if (!bridgeConnected && fastPollTimers.length === 0) {
         scheduleFastBridgePoll();
@@ -529,7 +561,7 @@ function poll() {
         for (const id of fastPollTimers) clearTimeout(id);
         fastPollTimers = [];
       }
-      const bridgeChanged = prevBridge !== bridgeConnected || prevMc !== mc;
+      const bridgeChanged = prevBridge !== bridgeConnected || prevBridgeVer !== bridgeVersion || prevMc !== mc;
 
       if (state && state.type === "STATE") {
         const changed = bridgeChanged || !snapshot ||

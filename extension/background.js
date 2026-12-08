@@ -8,6 +8,7 @@ let activeTabId = null;
 let rpcStopped = false;
 let bridgeConnected = false;
 let bridgeError = null;
+let bridgeVersion = null;
 let reconnectDelay = 2000;
 let reconnectTimer = null;
 
@@ -89,6 +90,7 @@ function connectNative() {
       reconnectDelay = 2000;
     }
     if (msg.type === "READY") {
+      bridgeVersion = typeof msg.version === "string" ? msg.version : null;
       syncBridgeSettings();
       if (currentState && !rpcStopped) {
         postToNative({ type: "UPDATE", data: currentState });
@@ -102,6 +104,7 @@ function connectNative() {
     const err = _br.runtime.lastError;
     bridgeConnected = false;
     bridgeError = (err && err.message) || "Companion app not connected";
+    bridgeVersion = null;
     port = null;
     scheduleReconnect();
   });
@@ -206,6 +209,17 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "UPDATE") {
     if (!sender.tab || !isAllowedYouTubeUrl(sender.tab.url)) return;
+    const incomingPaused = Boolean(msg.data && msg.data.paused);
+    if (
+      activeTabId !== null &&
+      sender.tab.id !== activeTabId &&
+      currentState &&
+      !currentState.paused &&
+      incomingPaused
+    ) {
+      sendResponse({ ok: true });
+      return true;
+    }
     currentState = msg.data;
     activeTabId = sender.tab.id;
     if (!rpcStopped) postToNative({ type: "UPDATE", data: msg.data });
@@ -215,6 +229,11 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "CLEAR") {
     if (!sender.tab || !isAllowedYouTubeUrl(sender.tab.url)) return;
+    if (activeTabId !== null && sender.tab.id !== activeTabId) {
+      sendResponse({ ok: true });
+      return true;
+    }
+    activeTabId = null;
     currentState = null;
     if (bridgeConnected || port) {
       postToNative({ type: "CLEAR" });
@@ -237,6 +256,7 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       manuallyClear: rpcStopped,
       bridgeConnected,
       bridgeError,
+      bridgeVersion,
     });
     return true;
   }

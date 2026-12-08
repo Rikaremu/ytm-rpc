@@ -1,4 +1,12 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-08 (v1.3.2 - Multi-Tab Priority, Discord Reconnect Replay, Topic Cleanup & Bridge Update Notice)
+
+### Added & Fixed
+- **Companion App Update Notice:** The extension now reads the companion bridge's version from `READY` and shows a non-blocking update banner with a Download link when a newer companion bridge is required (100% local check, zero network requests).
+- **Multi-Tab Playing Priority:** Background/paused YouTube Music tabs no longer overwrite or clear Discord Rich Presence while another tab is actively playing.
+- **Instant Replay on Discord Start / Restart:** When Discord launches or restarts after music has already started playing, `reconnect_loop()` now replays the active track immediately with an elapsed-adjusted timestamp instead of waiting for the next track change.
+- **Artist `- Topic` Cleanup:** Strips trailing ` - Topic` from YouTube auto-generated topic channel names before displaying them on Discord and Listen Along.
+
 ## Date: 2026-12-08 (v1.3.1 - Room Password, Faster Bridge Reconnect & Chrome Detection Fix)
 
 ### Added & Fixed

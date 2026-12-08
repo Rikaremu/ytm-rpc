@@ -1468,6 +1468,7 @@ class DiscordRPC:
         self.connected = False
         self._lock = threading.Lock()
         self._last_data = {}
+        self._last_data_mono: float = 0.0
         self._listened_seconds: float = 0.0
         self._playing_since: float | None = None
         self._stopped_at: float | None = None
@@ -1669,8 +1670,10 @@ class DiscordRPC:
 
     def update(self, data: dict | None = None, broadcast: bool = True):
         with self._lock:
+            is_replay = data is None
             if data is not None:
                 self._last_data = data
+                self._last_data_mono = time.monotonic()
             else:
                 data = self._last_data
                 if not data:
@@ -1709,8 +1712,13 @@ class DiscordRPC:
                 self._live_edge_base = None
                 behind_live = 0.0
                 dvr_window  = 0
-                cur_float   = raw_cur
                 dur         = int(_safe_float(data.get("duration"), 0.0, 0.0, 864000.0))
+                cur_float   = raw_cur
+                if is_replay and not paused and self._last_data_mono > 0:
+                    elapsed = max(0.0, time.monotonic() - self._last_data_mono)
+                    cur_float = raw_cur + elapsed * rate
+                    if dur > 0:
+                        cur_float = min(cur_float, float(dur))
             cur_int     = int(cur_float)
 
             self._sync_listened_clock(paused)
@@ -1815,6 +1823,8 @@ class DiscordRPC:
             self._do_clear()
 
     def _do_clear(self):
+        self._last_data = {}
+        self._last_data_mono = 0.0
         self._sync_listened_clock(paused=True)
         if _sync_server is not None:
             _sync_server.broadcast({"type": "CLEAR"})
@@ -1823,12 +1833,13 @@ class DiscordRPC:
 # Reconnect loop
 
 def reconnect_loop(rpc: DiscordRPC, stop: threading.Event):
-    if not rpc.connected:
-        rpc.connect()
+    if not rpc.connected and rpc.connect():
+        rpc.update(broadcast=False)
     while not stop.wait(12):
         if not rpc.connected:
             log.info("Reconnect attempt...")
-            rpc.connect()
+            if rpc.connect():
+                rpc.update(broadcast=False)
 
 # Master / Slave UDP IPC authentication
 
@@ -1929,7 +1940,7 @@ def main():
     else:
         log.info("Bridge starting as SLAVE (forwarding to Master)")
 
-    send_message({"type": "READY", "version": "1.3.1", "tunnelUrl": None, "master": is_master})
+    send_message({"type": "READY", "version": "1.3.2", "tunnelUrl": None, "master": is_master})
     if is_master and rpc is not None:
         threading.Thread(target=reconnect_loop, args=(rpc, stop_event), daemon=True, name="Discord-IPC").start()
 
