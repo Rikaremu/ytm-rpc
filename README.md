@@ -39,12 +39,12 @@ Get-FileHash -Algorithm SHA256 .\ytm-rpc-setup.exe
 ```
 
 <!-- LATEST_VERIFICATION_START -->
-- Latest release (`v1.3.2.1`, `ytm-rpc-setup.exe`)
-  - SHA-256: `29223a26f241889f0be8be1a965a4de5dcc896f9e1301500eb6e617679f109fb`
-  - VirusTotal: [View report](https://www.virustotal.com/gui/file/29223a26f241889f0be8be1a965a4de5dcc896f9e1301500eb6e617679f109fb)
+- Latest release (`v1.3.2.2`, `ytm-rpc-setup.exe`)
+  - SHA-256: `d8c98b01ee192653cbd5f618e49db8ca2acdd341aefec53cf9a0a68ac19ddfe6`
+  - VirusTotal: [View report](https://www.virustotal.com/gui/file/d8c98b01ee192653cbd5f618e49db8ca2acdd341aefec53cf9a0a68ac19ddfe6)
 <!-- LATEST_VERIFICATION_END -->
 
-`ytm-rpc-setup.exe` is an unsigned PyInstaller (`--onefile`) binary built from the source in this repo. Unsigned PyInstaller builds often trigger false positives on a few minor antivirus engines, so you can inspect the code or build it yourself if you prefer.
+`ytm-rpc-setup.exe` is an unsigned Inno Setup installer built from the source in this repo. Unsigned Windows binaries can occasionally trigger heuristic warnings on a few antivirus engines, so you can inspect the code or build it yourself using `packaging/build_release.py`.
 
 ## Project layout
 
@@ -55,6 +55,7 @@ ytm-rpc/
 │   └── config.json          # Default companion settings
 ├── extension/               # Browser extension source (content script, background worker, popup UI)
 ├── installer.py             # Windows GUI Setup / Repair / Uninstaller
+├── packaging/               # Inno Setup script & reproducible release build script
 ├── PRIVACY_POLICY.md          # Extension & companion app privacy disclosures
 ├── CHANGELOG.md               # Release history
 ├── LICENSE                    # Source-Available Freeware License (All Rights Reserved)

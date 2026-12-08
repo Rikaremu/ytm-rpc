@@ -23,7 +23,7 @@ def find_asset(name):
 
 APPDATA       = os.environ.get("APPDATA", EXE_DIR)
 INSTALL_DIR   = os.path.join(APPDATA, "ytm-rpc")
-APP_VERSION   = "1.3.2.1"
+APP_VERSION   = "1.3.2.2"
 VERSION_FILE  = os.path.join(INSTALL_DIR, "version.txt")
 HOST_DIR      = os.path.join(APPDATA, "Mozilla", "NativeMessagingHosts")
 MANIFEST_PATH = os.path.join(HOST_DIR, "ytm_rpc_host.json")
@@ -316,15 +316,41 @@ def sync_chrome_host_manifest(log=None):
     return True
 
 
+def _replace_dir_with_retry(src_dir, dst_dir, log):
+    import time
+    if os.path.exists(dst_dir):
+        for attempt in range(4):
+            try:
+                shutil.rmtree(dst_dir)
+                break
+            except OSError:
+                if attempt == 3:
+                    raise
+                log(f"Waiting for file locks before replacing {os.path.basename(dst_dir)}...")
+                time.sleep(1.0)
+    shutil.copytree(src_dir, dst_dir)
+
+
 def do_install(log):
     log("=== Starting Installation / Repair ===")
     kill_bridge(log)
     log("Creating install directory...")
     os.makedirs(INSTALL_DIR, exist_ok=True)
-    bridge_src = find_asset("ytm_bridge.exe")
-    if not bridge_src: raise FileNotFoundError("ytm_bridge.exe not found in bundle.")
-    shutil.copy2(bridge_src, os.path.join(INSTALL_DIR, "ytm_bridge.exe"))
-    log("Copied ytm_bridge.exe")
+    bridge_dir = find_asset("bridge_dist")
+    if bridge_dir and os.path.isdir(bridge_dir):
+        bridge_exe = os.path.join(bridge_dir, "ytm_bridge.exe")
+        if not os.path.isfile(bridge_exe):
+            raise FileNotFoundError("ytm_bridge.exe not found inside bridge_dist.")
+        shutil.copy2(bridge_exe, os.path.join(INSTALL_DIR, "ytm_bridge.exe"))
+        internal_src = os.path.join(bridge_dir, "_internal")
+        if os.path.isdir(internal_src):
+            _replace_dir_with_retry(internal_src, os.path.join(INSTALL_DIR, "_internal"), log)
+        log("Installed ytm_bridge.exe and runtime files")
+    else:
+        bridge_src = find_asset("ytm_bridge.exe")
+        if not bridge_src: raise FileNotFoundError("ytm_bridge.exe not found in bundle.")
+        shutil.copy2(bridge_src, os.path.join(INSTALL_DIR, "ytm_bridge.exe"))
+        log("Copied ytm_bridge.exe")
     cf_src = find_asset("cloudflared.exe")
     if cf_src:
         shutil.copy2(cf_src, os.path.join(INSTALL_DIR, "cloudflared.exe"))
@@ -481,6 +507,12 @@ class App(tk.Tk):
         self.title("YTM-RPC Setup")
         self.configure(bg=BG)
         self.resizable(False, False)
+        ico_path = find_asset("ytm_rpc.ico")
+        if ico_path:
+            try:
+                self.iconbitmap(ico_path)
+            except Exception:
+                pass
         self._log_lines = []
         self._build_ui()
         self.eval("tk::PlaceWindow . center")
