@@ -3,9 +3,9 @@
 Build script for Rich Presence for YouTube Music (YTM-RPC).
 
 Builds:
-  1. ytm_bridge (--onedir, --noupx, custom icon + Windows VersionInfo)
-  2. ytm_setup_ui (--onedir, --noupx, custom icon + Windows VersionInfo)
-  3. dist/ytm-rpc-setup.exe via Inno Setup 6 wrapping both runtimes + assets
+  1. ytm_bridge (--onedir, --noupx, custom icon + Windows PE VersionInfo)
+  2. dist/ytm-rpc-setup.exe (single-file dark Setup UI bundling the onedir bridge,
+     cloudflared.exe, extension zips, THIRD_PARTY_LICENSES.txt, custom icon & VersionInfo)
 """
 
 import hashlib
@@ -21,7 +21,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST_DIR = os.path.join(ROOT, "dist")
 BUILD_DIR = os.path.join(ROOT, "build", "release_build")
 STAGE_DIR = os.path.join(BUILD_DIR, "stage")
-ISS_PATH = os.path.join(ROOT, "packaging", "ytm-rpc-setup.iss")
 
 
 def read_app_version() -> str:
@@ -87,20 +86,6 @@ def build_ico(out_ico: str):
         im.save(out_ico, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
 
 
-def find_iscc() -> str:
-    local = os.environ.get("LOCALAPPDATA", "")
-    candidates = [
-        shutil.which("iscc"),
-        os.path.join(local, "Programs", "Inno Setup 6", "ISCC.exe"),
-        r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
-        r"C:\Program Files\Inno Setup 6\ISCC.exe",
-    ]
-    for c in candidates:
-        if c and os.path.isfile(c):
-            return c
-    raise FileNotFoundError("Inno Setup 6 (ISCC.exe) not found.")
-
-
 def stage_extension_zips(stage_dir: str):
     ext_dir = os.path.join(ROOT, "extension")
     files = ["background.js", "content.js", "popup.html", "popup.js"]
@@ -133,8 +118,7 @@ def sha256_file(path: str) -> str:
 
 def main():
     version = read_app_version()
-    iscc = find_iscc()
-    print(f"Building YTM-RPC v{version} using {iscc}")
+    print(f"Building YTM-RPC v{version}")
 
     if os.path.exists(BUILD_DIR):
         shutil.rmtree(BUILD_DIR)
@@ -147,9 +131,9 @@ def main():
     ver_bridge = os.path.join(BUILD_DIR, "version_bridge.txt")
     ver_setup = os.path.join(BUILD_DIR, "version_setup.txt")
     write_version_info(ver_bridge, version, "YTM-RPC Companion Bridge", "ytm_bridge", "ytm_bridge.exe")
-    write_version_info(ver_setup, version, "YTM-RPC Setup", "ytm_setup_ui", "ytm_setup_ui.exe")
+    write_version_info(ver_setup, version, "Rich Presence for YouTube Music Setup", "ytm-rpc-setup", "ytm-rpc-setup.exe")
 
-    # 1. Build ytm_bridge (--onedir, --noupx, icon, VersionInfo)
+    # 1. Build ytm_bridge (--onedir, --noupx, custom icon, PE VersionInfo)
     run([
         sys.executable, "-m", "PyInstaller",
         "--onedir", "--noconsole", "--noupx", "--clean",
@@ -162,41 +146,33 @@ def main():
         os.path.join(ROOT, "bridge", "ytm_bridge.py"),
     ])
 
-    # 2. Build ytm_setup_ui (--onedir, --noupx, icon, VersionInfo)
-    run([
-        sys.executable, "-m", "PyInstaller",
-        "--onedir", "--noconsole", "--noupx", "--clean",
-        "--name", "ytm_setup_ui",
-        "--icon", ico_path,
-        "--version-file", ver_setup,
-        "--distpath", os.path.join(BUILD_DIR, "pyi_dist"),
-        "--workpath", os.path.join(BUILD_DIR, "setup_work"),
-        "--specpath", os.path.join(BUILD_DIR, "setup_spec"),
-        os.path.join(ROOT, "installer.py"),
-    ])
-
-    # 3. Stage files for Inno Setup
-    shutil.copytree(os.path.join(BUILD_DIR, "pyi_dist", "ytm_bridge"), os.path.join(STAGE_DIR, "bridge_dist"))
-    shutil.copytree(os.path.join(BUILD_DIR, "pyi_dist", "ytm_setup_ui"), os.path.join(STAGE_DIR, "ytm_setup_ui"))
-    shutil.copy2(os.path.join(ROOT, "bridge", "cloudflared.exe"), os.path.join(STAGE_DIR, "cloudflared.exe"))
-    shutil.copy2(os.path.join(ROOT, "THIRD_PARTY_LICENSES.txt"), os.path.join(STAGE_DIR, "THIRD_PARTY_LICENSES.txt"))
-    shutil.copy2(os.path.join(ROOT, "LICENSE"), os.path.join(STAGE_DIR, "LICENSE"))
-    shutil.copy2(os.path.join(ROOT, "PRIVACY_POLICY.md"), os.path.join(STAGE_DIR, "PRIVACY_POLICY.md"))
+    bridge_stage = os.path.join(STAGE_DIR, "bridge_dist")
+    shutil.copytree(os.path.join(BUILD_DIR, "pyi_dist", "ytm_bridge"), bridge_stage)
     stage_extension_zips(STAGE_DIR)
 
     # Keep dist/ytm_bridge/ synced for easy inspection / Microsoft developer submission
     dist_bridge_dir = os.path.join(DIST_DIR, "ytm_bridge")
     if os.path.exists(dist_bridge_dir):
         shutil.rmtree(dist_bridge_dir)
-    shutil.copytree(os.path.join(STAGE_DIR, "bridge_dist"), dist_bridge_dir)
+    shutil.copytree(bridge_stage, dist_bridge_dir)
 
-    # 4. Compile single-file Inno Setup installer -> dist/ytm-rpc-setup.exe
+    # 2. Build single-file dark Setup UI -> dist/ytm-rpc-setup.exe
     run([
-        iscc,
-        f"/DAppVersion={version}",
-        f"/DStageDir={STAGE_DIR}",
-        f"/DOutputDirPath={DIST_DIR}",
-        ISS_PATH,
+        sys.executable, "-m", "PyInstaller",
+        "--onefile", "--noconsole", "--noupx", "--clean",
+        "--name", "ytm-rpc-setup",
+        "--icon", ico_path,
+        "--version-file", ver_setup,
+        "--distpath", DIST_DIR,
+        "--workpath", os.path.join(BUILD_DIR, "setup_work"),
+        "--specpath", os.path.join(BUILD_DIR, "setup_spec"),
+        "--add-data", f"{bridge_stage};bridge_dist",
+        "--add-data", f"{os.path.join(ROOT, 'bridge', 'cloudflared.exe')};.",
+        "--add-data", f"{os.path.join(STAGE_DIR, 'ytm-rpc-extension-ff.zip')};.",
+        "--add-data", f"{os.path.join(STAGE_DIR, 'ytm-rpc-extension-chrome.zip')};.",
+        "--add-data", f"{os.path.join(ROOT, 'THIRD_PARTY_LICENSES.txt')};.",
+        "--add-data", f"{ico_path};.",
+        os.path.join(ROOT, "installer.py"),
     ])
 
     setup_exe = os.path.join(DIST_DIR, "ytm-rpc-setup.exe")

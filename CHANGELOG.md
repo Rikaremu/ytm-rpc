@@ -1,10 +1,9 @@
 # YTM-RPC Project Changelog
-## Date: 2026-12-09 (v1.3.2.2 - Inno Setup Packaging, Onedir Bridge & PE Metadata)
+## Date: 2026-12-09 (v1.3.2.2 - Onedir Bridge Runtime, Custom Icon & Windows PE Metadata)
 
 ### Changed
-- **Standard Inno Setup Packaging (`packaging/ytm-rpc-setup.iss`, `packaging/build_release.py`):** Replaced nested PyInstaller `--onefile` packaging with `--onedir --noupx` builds for both `ytm_bridge.exe` and the Setup UI wrapped in a standard Inno Setup 6 installer (`ytm-rpc-setup.exe`), eliminating PyInstaller self-extracting bootloader stubs, speeding up bridge startup, and reducing Windows Defender ML false positives.
-- **Windows PE VersionInfo & Custom App Icon:** Embedded full Windows VersionInfo metadata (`CompanyName`, `ProductName`, `FileDescription`, `FileVersion`, `OriginalFilename`) and a multi-resolution custom `.ico` into `ytm_bridge.exe`, the Setup UI, and `ytm-rpc-setup.exe`.
-- **License, Privacy Overview & Full Control Panel Uninstall:** Added native Inno Setup License (`LICENSE`) and Setup/Privacy overview (`packaging/INSTALL_INFO.txt`) pages, and wired `[UninstallRun]` (`ytm_setup_ui.exe --uninstall-bridge`) so uninstalling from Windows Installed Apps / Control Panel removes both YTM-RPC Setup and the companion bridge files and registry keys.
+- **Onedir Bridge Runtime (`ytm_bridge.exe`, `packaging/build_release.py`):** Switched `ytm_bridge.exe` from `--onefile` to `--onedir --noupx` so it no longer unpacks on every browser launch (faster startup/reconnect and eliminates Microsoft Defender's `Wacapew.C!ml` false positive on the installed bridge).
+- **Windows PE VersionInfo & Custom App Icon:** Embedded full Windows VersionInfo metadata (`CompanyName`, `ProductName`, `FileDescription`, `FileVersion`, `OriginalFilename`) and a multi-resolution custom `.ico` into both `ytm_bridge.exe` and the single-file `ytm-rpc-setup.exe` (plus Setup window icon).
 - **Onedir Bridge Upgrade Support (`installer.py`):** `do_install()` now cleanly installs and updates `%APPDATA%\ytm-rpc\_internal\` alongside `ytm_bridge.exe` while preserving existing user configs and registry keys.
 
 ## Date: 2026-12-08 (v1.3.2.1 - Vivaldi, Opera, Opera GX & Zen Browser Detection)
