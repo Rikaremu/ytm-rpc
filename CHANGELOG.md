@@ -4,6 +4,7 @@
 ### Changed
 - **Standard Inno Setup Packaging (`packaging/ytm-rpc-setup.iss`, `packaging/build_release.py`):** Replaced nested PyInstaller `--onefile` packaging with `--onedir --noupx` builds for both `ytm_bridge.exe` and the Setup UI wrapped in a standard Inno Setup 6 installer (`ytm-rpc-setup.exe`), eliminating PyInstaller self-extracting bootloader stubs, speeding up bridge startup, and reducing Windows Defender ML false positives.
 - **Windows PE VersionInfo & Custom App Icon:** Embedded full Windows VersionInfo metadata (`CompanyName`, `ProductName`, `FileDescription`, `FileVersion`, `OriginalFilename`) and a multi-resolution custom `.ico` into `ytm_bridge.exe`, the Setup UI, and `ytm-rpc-setup.exe`.
+- **License, Privacy Overview & Full Control Panel Uninstall:** Added native Inno Setup License (`LICENSE`) and Setup/Privacy overview (`packaging/INSTALL_INFO.txt`) pages, and wired `[UninstallRun]` (`ytm_setup_ui.exe --uninstall-bridge`) so uninstalling from Windows Installed Apps / Control Panel removes both YTM-RPC Setup and the companion bridge files and registry keys.
 - **Onedir Bridge Upgrade Support (`installer.py`):** `do_install()` now cleanly installs and updates `%APPDATA%\ytm-rpc\_internal\` alongside `ytm_bridge.exe` while preserving existing user configs and registry keys.
 
 ## Date: 2026-12-08 (v1.3.2.1 - Vivaldi, Opera, Opera GX & Zen Browser Detection)

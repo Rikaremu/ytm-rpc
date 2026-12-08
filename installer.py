@@ -897,4 +897,10 @@ class App(tk.Tk):
         self.after(2000, lambda: self._copy_btn.configure(text="Copy log"))
 
 if __name__ == "__main__":
+    if "--uninstall-bridge" in sys.argv:
+        try:
+            do_uninstall(lambda _msg: None)
+        except Exception:
+            pass
+        sys.exit(0)
     App().mainloop()

@@ -23,12 +23,15 @@ Everything runs locally between your browser, the companion bridge (`ytm_bridge.
 ## Installation (Windows)
 
 1. Download `ytm-rpc-setup.exe` from the latest [GitHub Release](https://github.com/Rikaremu/ytm-rpc/releases/latest).
-2. Run `ytm-rpc-setup.exe` and click Install Bridge. This installs `ytm_bridge.exe`, optional `cloudflared.exe`, and the browser Native Messaging host registry keys in `HKCU`.
+2. Run `ytm-rpc-setup.exe`. This installs the **YTM-RPC Setup** app (with a Start Menu shortcut) and launches it when you click Finish.
    - Because `ytm-rpc-setup.exe` is unsigned, Windows Defender SmartScreen may show a "Windows protected your PC" warning. If it does, click **More info** and then **Run anyway**.
-3. Install the browser extension from your browser's add-on store (or click the Install button in Setup):
-   - Chrome, Edge, or Brave: [Chrome Web Store](https://chromewebstore.google.com/detail/rich-presence-for-youtube/iogpfpofcagdabgihekncnbibccecabn)
-   - Firefox: [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/rika-ytm-rpc/)
-4. Open [music.youtube.com](https://music.youtube.com) and play a track. Discord updates automatically.
+3. Inside **YTM-RPC Setup**, click **Install Bridge** (or **Update** if upgrading). This installs `ytm_bridge.exe`, optional `cloudflared.exe`, and the browser Native Messaging host registry keys in `HKCU`.
+4. Install the browser extension from your browser's add-on store (or click the Install button in YTM-RPC Setup):
+   - Chrome, Edge, Brave, Vivaldi, Opera, or Opera GX: [Chrome Web Store](https://chromewebstore.google.com/detail/rich-presence-for-youtube/iogpfpofcagdabgihekncnbibccecabn)
+   - Firefox or Zen Browser: [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/rika-ytm-rpc/)
+5. Open [music.youtube.com](https://music.youtube.com) and play a track. Discord updates automatically.
+
+To uninstall everything later, remove **Rich Presence for YouTube Music** from Windows Settings (Installed Apps / Control Panel). That removes both YTM-RPC Setup and the companion bridge files and registry keys automatically (then remove the extension from your browser).
 
 ### Verifying downloads
 
@@ -40,8 +43,8 @@ Get-FileHash -Algorithm SHA256 .\ytm-rpc-setup.exe
 
 <!-- LATEST_VERIFICATION_START -->
 - Latest release (`v1.3.2.2`, `ytm-rpc-setup.exe`)
-  - SHA-256: `b320626471d816d42f230707db142c546a5aa71c9c10466c7ff407fb80bf75d4`
-  - VirusTotal: [View report](https://www.virustotal.com/gui/file/b320626471d816d42f230707db142c546a5aa71c9c10466c7ff407fb80bf75d4)
+  - SHA-256: `27211d2cc964f6af31b260f2c0312c7d8279e35e65f0b2e8f5c8685744080464`
+  - VirusTotal: [View report](https://www.virustotal.com/gui/file/27211d2cc964f6af31b260f2c0312c7d8279e35e65f0b2e8f5c8685744080464)
 <!-- LATEST_VERIFICATION_END -->
 
 `ytm-rpc-setup.exe` is an unsigned Inno Setup installer built from the source in this repo. Unsigned Windows binaries can occasionally trigger heuristic warnings on a few antivirus engines, so you can inspect the code or build it yourself using `packaging/build_release.py`.

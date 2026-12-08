@@ -180,6 +180,8 @@ def main():
     shutil.copytree(os.path.join(BUILD_DIR, "pyi_dist", "ytm_setup_ui"), os.path.join(STAGE_DIR, "ytm_setup_ui"))
     shutil.copy2(os.path.join(ROOT, "bridge", "cloudflared.exe"), os.path.join(STAGE_DIR, "cloudflared.exe"))
     shutil.copy2(os.path.join(ROOT, "THIRD_PARTY_LICENSES.txt"), os.path.join(STAGE_DIR, "THIRD_PARTY_LICENSES.txt"))
+    shutil.copy2(os.path.join(ROOT, "LICENSE"), os.path.join(STAGE_DIR, "LICENSE"))
+    shutil.copy2(os.path.join(ROOT, "PRIVACY_POLICY.md"), os.path.join(STAGE_DIR, "PRIVACY_POLICY.md"))
     stage_extension_zips(STAGE_DIR)
 
     # Keep dist/ytm_bridge/ synced for easy inspection / Microsoft developer submission

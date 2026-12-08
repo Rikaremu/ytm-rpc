@@ -20,6 +20,8 @@ AppSupportURL=https://github.com/Rikaremu/ytm-rpc/issues
 DefaultDirName={localappdata}\YTM-RPC Setup
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+LicenseFile=..\LICENSE
+InfoBeforeFile=INSTALL_INFO.txt
 Compression=lzma2
 SolidCompression=no
 WizardStyle=modern
@@ -42,6 +44,8 @@ Source: "{#StageDir}\cloudflared.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\ytm-rpc-extension-ff.zip"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\ytm-rpc-extension-chrome.zip"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\PRIVACY_POLICY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\ytm_rpc.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -49,3 +53,6 @@ Name: "{userprograms}\YTM-RPC Setup"; Filename: "{app}\ytm_setup_ui.exe"; IconFi
 
 [Run]
 Filename: "{app}\ytm_setup_ui.exe"; Description: "Launch YTM-RPC Setup"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\ytm_setup_ui.exe"; Parameters: "--uninstall-bridge"; Flags: runhidden; RunOnceId: "RemoveYtmRpcBridge"
