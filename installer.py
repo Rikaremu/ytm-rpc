@@ -23,6 +23,8 @@ def find_asset(name):
 
 APPDATA       = os.environ.get("APPDATA", EXE_DIR)
 INSTALL_DIR   = os.path.join(APPDATA, "ytm-rpc")
+APP_VERSION   = "1.3.2"
+VERSION_FILE  = os.path.join(INSTALL_DIR, "version.txt")
 HOST_DIR      = os.path.join(APPDATA, "Mozilla", "NativeMessagingHosts")
 MANIFEST_PATH = os.path.join(HOST_DIR, "ytm_rpc_host.json")
 REGISTRY_KEY  = r"Software\Mozilla\NativeMessagingHosts\ytm_rpc_host"
@@ -63,6 +65,33 @@ def _registry_key_exists(key_path):
 def bridge_installed():
     if not os.path.exists(os.path.join(INSTALL_DIR, "ytm_bridge.exe")): return False
     return any(_registry_key_exists(k) for k in NATIVE_HOST_REG_KEYS)
+
+def _parse_version(ver):
+    if not ver or not isinstance(ver, str):
+        return (0,)
+    parts = []
+    for seg in ver.strip().lstrip("vV").split("."):
+        try:
+            parts.append(int(seg))
+        except ValueError:
+            parts.append(0)
+    return tuple(parts) or (0,)
+
+def get_installed_version():
+    try:
+        with open(VERSION_FILE, "r", encoding="utf-8") as f:
+            v = f.read().strip()
+            return v or None
+    except OSError:
+        return None
+
+def bridge_update_available():
+    if not bridge_installed():
+        return False, None
+    cur = get_installed_version()
+    if cur is None:
+        return True, None
+    return _parse_version(cur) < _parse_version(APP_VERSION), cur
 
 def has_local_install_files():
     """True if the install folder still has files, i.e. there is something for Uninstall to remove.
@@ -324,6 +353,9 @@ def do_install(log):
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\ytm_rpc_host") as k:
         winreg.SetValueEx(k, "", 0, winreg.REG_SZ, CHROME_MANIFEST_PATH)
     log("Registered native host keys in Windows Registry (HKCU).")
+    with open(VERSION_FILE, "w", encoding="utf-8") as f:
+        f.write(APP_VERSION + "\n")
+    log(f"Recorded installed version: v{APP_VERSION}")
     log("Done!")
 
 def kill_bridge(log):
@@ -546,13 +578,19 @@ class App(tk.Tk):
             if not all(b in exts for b in available_chromium):
                 show_chr = True
 
+        needs_update, old_ver = bridge_update_available()
+        ver_label = f"v{old_ver} -> v{APP_VERSION}" if old_ver else f"v{APP_VERSION}"
+
         def render_buttons():
             if show_ff:
                 mkbtn(self._btn_row, "  Install (Firefox)  ", lambda: open_extension_installer(on_launched=self._ext_launched)).pack(side="left")
             if show_chr:
                 mkbtn(self._btn_row, "  Install (Chromium)  ", lambda: open_chrome_extension_instructions(on_launched=self._ext_launched), bg="#4285F4").pack(side="left", padx=(10 if show_ff else 0, 0))
             if state != "FRESH":
-                mkbtn(self._btn_row, "  Repair  ", self._do_repair, bg="#1e1e1e", fg=FG_MED).pack(side="left", padx=(10 if (show_ff or show_chr) else 0, 0))
+                if needs_update:
+                    mkbtn(self._btn_row, "  Update  ", self._do_repair, bg=GREEN, fg="white").pack(side="left", padx=(10 if (show_ff or show_chr) else 0, 0))
+                else:
+                    mkbtn(self._btn_row, "  Repair  ", self._do_repair, bg="#1e1e1e", fg=FG_MED).pack(side="left", padx=(10 if (show_ff or show_chr) else 0, 0))
                 mkbtn(self._btn_row, "  Uninstall  ", self._do_uninstall, bg="#1e1e1e", fg=FG_MED).pack(side="left", padx=(10,0))
 
         if state == "FRESH":
@@ -563,8 +601,12 @@ class App(tk.Tk):
 
         elif state == "BRIDGE_ONLY":
             self._dot.configure(fg=YELLOW)
-            self._status_title.configure(text="Bridge installed, extension missing", fg=YELLOW)
-            self._status_body.configure(text="The native bridge is installed, but the extension has not been detected in any browser profiles.")
+            if needs_update:
+                self._status_title.configure(text=f"Update available ({ver_label})", fg="#4da3ff")
+                self._status_body.configure(text=f"An older bridge is installed and no browser extension was detected. Click 'Update' to upgrade to v{APP_VERSION}.")
+            else:
+                self._status_title.configure(text="Bridge installed, extension missing", fg=YELLOW)
+                self._status_body.configure(text="The native bridge is installed, but the extension has not been detected in any browser profiles.")
             render_buttons()
 
         elif state == "EXT_ONLY":
@@ -577,9 +619,14 @@ class App(tk.Tk):
                 mkbtn(self._btn_row, "  Uninstall  ", self._do_uninstall, bg="#1e1e1e", fg=FG_MED).pack(side="left", padx=(10,0))
 
         elif state == "BOTH":
-            self._dot.configure(fg=GREEN)
-            self._status_title.configure(text="Fully installed", fg=FG)
-            self._status_body.configure(text=f"The bridge is running. The extension is installed in: {ext_list_str}.")
+            if needs_update:
+                self._dot.configure(fg="#4da3ff")
+                self._status_title.configure(text=f"Update available ({ver_label})", fg="#4da3ff")
+                self._status_body.configure(text=f"An older version of the bridge is installed. Click 'Update' to upgrade to v{APP_VERSION} (extension in: {ext_list_str}).")
+            else:
+                self._dot.configure(fg=GREEN)
+                self._status_title.configure(text=f"Fully installed (v{APP_VERSION})", fg=FG)
+                self._status_body.configure(text=f"The bridge is running. The extension is installed in: {ext_list_str}.")
             render_buttons()
 
     # Install
