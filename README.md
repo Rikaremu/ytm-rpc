@@ -24,6 +24,7 @@ Everything runs locally between your browser, the companion bridge (`ytm_bridge.
 
 1. Download `ytm-rpc-setup.exe` from the latest [GitHub Release](https://github.com/Rikaremu/ytm-rpc/releases/latest).
 2. Run `ytm-rpc-setup.exe` and click Install Bridge. This installs `ytm_bridge.exe`, optional `cloudflared.exe`, and the browser Native Messaging host registry keys in `HKCU`.
+   - Because `ytm-rpc-setup.exe` is unsigned, Windows Defender SmartScreen may show a "Windows protected your PC" warning. If it does, click **More info** and then **Run anyway**.
 3. Install the browser extension from your browser's add-on store (or click the Install button in Setup):
    - Chrome, Edge, or Brave: [Chrome Web Store](https://chromewebstore.google.com/detail/rich-presence-for-youtube/iogpfpofcagdabgihekncnbibccecabn)
    - Firefox: [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/rika-ytm-rpc/)
