@@ -56,6 +56,7 @@ ytm-rpc/
 ├── extension/               # Browser extension source (content script, background worker, popup UI)
 ├── installer.py             # Windows GUI Setup / Repair / Uninstaller
 ├── packaging/               # Reproducible release build script (custom icon & PE VersionInfo)
+├── CODE_SIGNING_POLICY.md     # SignPath Foundation open-source code signing policy
 ├── PRIVACY_POLICY.md          # Extension & companion app privacy disclosures
 ├── CHANGELOG.md               # Release history
 ├── LICENSE                    # GNU General Public License v3.0 (GPL-3.0)
@@ -69,6 +70,10 @@ Bug reports, feature ideas, and pull requests are welcome.
 - Found a bug or a YouTube Music layout change? Open an [Issue](https://github.com/Rikaremu/ytm-rpc/issues).
 - Want to submit a fix or improvement? Fork this repo on GitHub and open a pull request back to `Rikaremu/ytm-rpc`.
 - If you find YTM-RPC useful and want to leave an optional tip, you can support the project on [Buy Me a Coffee](https://buymeacoffee.com/rikarem).
+
+## Code signing
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Release binaries are built on GitHub-hosted Actions runners (`.github/workflows/build-release.yml`). See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing scope, team roles, and privacy guarantees.
 
 ## License
 
