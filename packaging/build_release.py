@@ -61,7 +61,7 @@ def write_version_info(path: str, version: str, description: str, internal_name:
             StringStruct('FileDescription', '{description}'),
             StringStruct('FileVersion', '{v_str}'),
             StringStruct('InternalName', '{internal_name}'),
-            StringStruct('LegalCopyright', 'Copyright (c) 2026 Rika (Rikaremu). All Rights Reserved.'),
+            StringStruct('LegalCopyright', 'Copyright (c) 2026 Rika (Rikaremu) - GPL-3.0'),
             StringStruct('OriginalFilename', '{orig_filename}'),
             StringStruct('ProductName', 'Rich Presence for YouTube Music'),
             StringStruct('ProductVersion', '{version}')

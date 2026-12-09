@@ -58,7 +58,7 @@ ytm-rpc/
 ├── packaging/               # Reproducible release build script (custom icon & PE VersionInfo)
 ├── PRIVACY_POLICY.md          # Extension & companion app privacy disclosures
 ├── CHANGELOG.md               # Release history
-├── LICENSE                    # Source-Available Freeware License (All Rights Reserved)
+├── LICENSE                    # GNU General Public License v3.0 (GPL-3.0)
 └── THIRD_PARTY_LICENSES.txt   # Upstream open-source license notices
 ```
 
@@ -67,13 +67,13 @@ ytm-rpc/
 Bug reports, feature ideas, and pull requests are welcome.
 
 - Found a bug or a YouTube Music layout change? Open an [Issue](https://github.com/Rikaremu/ytm-rpc/issues).
-- Want to submit a fix or improvement? Fork this repo on GitHub and open a pull request back to `Rikaremu/ytm-rpc`. Submitting a PR means you agree to Section 4 of [LICENSE](LICENSE).
+- Want to submit a fix or improvement? Fork this repo on GitHub and open a pull request back to `Rikaremu/ytm-rpc`.
 - If you find YTM-RPC useful and want to leave an optional tip, you can support the project on [Buy Me a Coffee](https://buymeacoffee.com/rikarem).
 
 ## License
 
-Free for personal use, source-available, all rights reserved.
+Copyright (c) 2026 Rika (`Rikaremu`).
 
-You can download, run, and read YTM-RPC for personal, non-commercial use. You may not copy, modify, fork for distribution, redistribute, repackage, or use any code or assets from this project in commercial, corporate, or third-party projects without written permission from Rika (`Rikaremu`). See [LICENSE](LICENSE) for the full terms.
+YTM-RPC is free software licensed under the **GNU General Public License v3.0 (GPL-3.0)**. You can use, modify, and redistribute it under the terms of [LICENSE](LICENSE); modified or redistributed versions must stay open-source under GPL-3.0 with original copyright notices intact. Bundled third-party components remain under their own licenses listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
 
 YTM-RPC is an independent, unofficial project and is not affiliated with or endorsed by Google LLC, YouTube, Discord Inc., or Cloudflare, Inc. Provided "as is" without warranty.
