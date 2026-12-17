@@ -11,6 +11,7 @@
 - **Listen Along Live Reactions & Up Next Queue (`extension/content.js`, `bridge/ytm_bridge.py`):**
   - Added floating emoji reactions (`❤️`, `🔥`, `🎵`, `👏`, `😭`, `🤯`) over the existing authenticated WebSocket with strict server-side allowlist and per-connection rate limiting.
   - Added a collapsible **Up Next** queue preview on the Listen Along page showing up to 6 upcoming tracks whenever YouTube Music / YouTube's queue DOM is populated (hidden automatically when empty).
+- **YouTube Embed Error 153 Fix (`bridge/ytm_bridge.py`):** Switched the Listen Along page's `Referrer-Policy` from `no-referrer` to `strict-origin-when-cross-origin` so YouTube's IFrame embed player receives the required origin `Referer` header and plays embeddable tracks cleanly instead of showing *"This video is unavailable"*.
 - **Custom Cloudflare Tunnel Support (`extension/popup.js`, `background.js`, `ytm_bridge.py`):** Added an optional **Custom Tunnel** sub-section under Listen Along allowing users to provide their own `https://` domain and Cloudflare Tunnel token (passed strictly via `TUNNEL_TOKEN` environment variable, never CLI arguments or logs) for a permanent Listen Along URL.
 
 ## Date: 2026-12-09 (v1.3.2.2 - Onedir Bridge Runtime, Custom Icon & Windows PE Metadata)

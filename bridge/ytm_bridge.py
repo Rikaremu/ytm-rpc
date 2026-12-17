@@ -552,10 +552,14 @@ window.onYouTubeIframeAPIReady=function(){
           }
         }
       },
-      onError:function(){
+      onError:function(e){
         embedFailed=true;
         pendingBufferSync=false;
-        qs('#sync').textContent='\u26a0\ufe0f Audio unavailable \u2014 track is restricted. Progress still syncs!';
+        var code=e&&e.data;
+        var msg=(code===101||code===150)
+          ?'\u26a0\ufe0f Audio unavailable \u2014 uploader disabled embedding. Progress still syncs!'
+          :'\u26a0\ufe0f Audio unavailable (YouTube error '+(code||'?')+') \u2014 progress still syncs!';
+        qs('#sync').textContent=msg;
         qs('#sync').className='sync-status paused';
       }
     }
@@ -1434,7 +1438,7 @@ class SyncServer:
             ("Cache-Control",           "no-store"),
             ("X-Content-Type-Options",  "nosniff"),
             ("X-Frame-Options",         "DENY"),
-            ("Referrer-Policy",         "no-referrer"),
+            ("Referrer-Policy",         "strict-origin-when-cross-origin"),
             ("Permissions-Policy",      "camera=(), microphone=(), geolocation=()"),
             ("Content-Security-Policy", _LISTENER_CSP),
             ("Accept-Ranges",           "none"),

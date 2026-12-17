@@ -15,7 +15,7 @@ Shows what you are playing on YouTube Music (and optionally YouTube) as your Dis
 
 Everything runs locally between your browser, the companion bridge (`ytm_bridge.exe`), and your Discord Desktop client. There are no developer servers, analytics, or tracking.
 
-- The local sync server binds only to `127.0.0.1`, checks the WebSocket `Origin` header to block cross-site WebSocket hijacking, omits wildcard CORS headers, and serves the listener page with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and a SHA-256 `Content-Security-Policy`.
+- The local sync server binds only to `127.0.0.1`, checks the WebSocket `Origin` header to block cross-site WebSocket hijacking, omits wildcard CORS headers, and serves the listener page with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and a SHA-256 `Content-Security-Policy`.
 - Local Master/Slave UDP forwarding uses a per-session 256-bit `.ipc_token`, input fields and YouTube CDN URLs are validated, native messaging frames are capped in size, and zip extraction checks against path traversal.
 - Turning off Listen Along kills `cloudflared` immediately and sends `CLEAR` to active polls.
 - The extension only requests `nativeMessaging`, `storage`, `*://music.youtube.com/*`, and `*://www.youtube.com/*`. Full details are in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
