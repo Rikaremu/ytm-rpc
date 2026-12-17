@@ -2,7 +2,24 @@ const _br = (typeof browser !== "undefined" ? browser : chrome);
 "use strict";
 
 const SAFE_ARTWORK_HOSTS = ["ytimg.com", "googleusercontent.com", "ggpht.com", "gstatic.com"];
-const MIN_BRIDGE_VERSION = "1.3.2";
+const MIN_BRIDGE_VERSION = "1.4.0";
+
+function isValidCustomTunnelUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  const s = rawUrl.trim().replace(/\/+$/, "");
+  if (!s || s.length > 128) return false;
+  try {
+    const u = new URL(s);
+    const h = (u.hostname || "").toLowerCase();
+    if (u.protocol !== "https:" || !h || u.username || u.password || u.port) return false;
+    if ((u.pathname && u.pathname !== "/") || u.search || u.hash) return false;
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(h)) return false;
+    if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return false;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 function isVersionOlder(current, required) {
   if (!current || typeof current !== "string") return true;
@@ -78,7 +95,18 @@ function clearRoot() {
 // State
 let snapshot = null, snapshotAt = 0, manuallyClear = false, rafId = null;
 let bridgeConnected = true, bridgeError = null, bridgeVersion = null;
-let settings = { listenAlong: false, youtubeEnabled: false, roomPasswordEnabled: false, roomPassword: "" };
+let settings = {
+  listenAlong: false,
+  youtubeEnabled: false,
+  roomPasswordEnabled: false,
+  roomPassword: "",
+  showSessionTimer: true,
+  showPaused: false,
+  showLyricsButton: false,
+  customTunnelEnabled: false,
+  customTunnelUrl: "",
+  customTunnelToken: "",
+};
 let showSettings = false;
 
 function liveTime() {
@@ -167,6 +195,32 @@ function makeUpdateNotice() {
 }
 
 // Settings panel
+function makeToggleRow(title, desc, checked, onChange) {
+  const row = el("div", "setting-row");
+  const lbl = el("div", "setting-label");
+  lbl.appendChild(el("div", "setting-name", title));
+  lbl.appendChild(el("div", "setting-desc", desc));
+  const tog = el("label", "toggle");
+  const inp = document.createElement("input");
+  inp.type = "checkbox";
+  inp.checked = Boolean(checked);
+  inp.addEventListener("change", () => onChange(inp.checked));
+  tog.appendChild(inp);
+  tog.appendChild(el("span", "slider"));
+  row.appendChild(lbl);
+  row.appendChild(tog);
+  return row;
+}
+
+function sendRpcSettings() {
+  _br.runtime.sendMessage({
+    type: "POPUP_SET_RPC_SETTINGS",
+    showSessionTimer: settings.showSessionTimer !== false,
+    showPaused: Boolean(settings.showPaused),
+    showLyricsButton: Boolean(settings.showLyricsButton),
+  });
+}
+
 function renderSettings() {
   clearRoot();
   dot.className      = bridgeConnected ? "dot" : "dot warn";
@@ -174,29 +228,43 @@ function renderSettings() {
 
   const panel = el("div", "settings-panel");
 
-  // Listen Along toggle
-  const row = el("div", "setting-row");
-  const lbl = el("div", "setting-label");
-  lbl.appendChild(el("div", "setting-name", "Listen Along"));
-  lbl.appendChild(el("div", "setting-desc", "Share live stream link via Cloudflare"));
-  const tog = el("label", "toggle");
-  const inp = document.createElement("input");
-  inp.type = "checkbox";
-  inp.checked = Boolean(settings.listenAlong);
-  inp.addEventListener("change", () => {
-    settings.listenAlong = inp.checked;
-    _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_ALONG", value: inp.checked });
-    renderSettings();
-  });
-  const slider = el("span", "slider");
-  tog.appendChild(inp);
-  tog.appendChild(slider);
-  row.appendChild(lbl);
-  row.appendChild(tog);
-  panel.appendChild(row);
+  // Discord Status section
+  panel.appendChild(el("div", "setting-section", "Discord Status"));
+  panel.appendChild(makeToggleRow(
+    "Session Timer",
+    "Show elapsed listening time on Discord",
+    settings.showSessionTimer !== false,
+    (v) => { settings.showSessionTimer = v; sendRpcSettings(); }
+  ));
+  panel.appendChild(makeToggleRow(
+    "Show When Paused",
+    "Keep Discord card visible with Paused badge",
+    Boolean(settings.showPaused),
+    (v) => { settings.showPaused = v; sendRpcSettings(); }
+  ));
+  panel.appendChild(makeToggleRow(
+    "Search Lyrics Button",
+    "Add lyrics search link when Listen Along is off",
+    Boolean(settings.showLyricsButton),
+    (v) => { settings.showLyricsButton = v; sendRpcSettings(); }
+  ));
 
-  // Room Password sub-section (shown when Listen Along is enabled)
+  // Listen Along section
+  panel.appendChild(el("div", "setting-section", "Listen Along"));
+  panel.appendChild(makeToggleRow(
+    "Listen Along",
+    "Share live stream link via Cloudflare",
+    Boolean(settings.listenAlong),
+    (v) => {
+      settings.listenAlong = v;
+      _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_ALONG", value: v });
+      renderSettings();
+    }
+  ));
+
+  // Sub-sections shown when Listen Along is enabled
   if (settings.listenAlong) {
+    // Room Password
     const pwSec = el("div", "pw-settings");
     const pwTop = el("div", "pw-toggle-row");
     const pwLbl = el("div");
@@ -282,29 +350,126 @@ function renderSettings() {
       pwSec.appendChild(statusEl);
     }
     panel.appendChild(pwSec);
+
+    // Custom Cloudflare Tunnel
+    const ctSec = el("div", "pw-settings");
+    const ctTop = el("div", "pw-toggle-row");
+    const ctLbl = el("div");
+    ctLbl.appendChild(el("div", "setting-name", "Custom Tunnel"));
+    ctLbl.appendChild(el("div", "setting-desc", "Use your own Cloudflare Tunnel & permanent domain"));
+    const ctTog = el("label", "toggle");
+    const ctCb = document.createElement("input");
+    ctCb.type = "checkbox";
+    ctCb.checked = Boolean(settings.customTunnelEnabled);
+    ctCb.addEventListener("change", () => {
+      settings.customTunnelEnabled = ctCb.checked;
+      _br.runtime.sendMessage({
+        type: "POPUP_SET_TUNNEL_CONFIG",
+        enabled: settings.customTunnelEnabled,
+        url: settings.customTunnelUrl || "",
+        token: settings.customTunnelToken || "",
+      });
+      renderSettings();
+    });
+    ctTog.appendChild(ctCb);
+    ctTog.appendChild(el("span", "slider"));
+    ctTop.appendChild(ctLbl);
+    ctTop.appendChild(ctTog);
+    ctSec.appendChild(ctTop);
+
+    if (settings.customTunnelEnabled) {
+      const stack = el("div", "pw-stack");
+
+      const urlInput = document.createElement("input");
+      urlInput.type = "url";
+      urlInput.className = "pw-field";
+      urlInput.maxLength = 128;
+      urlInput.autocomplete = "off";
+      urlInput.placeholder = "https://listen.yourdomain.com";
+      urlInput.value = settings.customTunnelUrl || "";
+
+      const tokRow = el("div", "pw-input-row");
+      tokRow.style.marginTop = "0";
+      const tokInput = document.createElement("input");
+      tokInput.type = "password";
+      tokInput.className = "pw-field";
+      tokInput.maxLength = 1024;
+      tokInput.autocomplete = "off";
+      tokInput.placeholder = "Cloudflare Tunnel token...";
+      tokInput.value = settings.customTunnelToken || "";
+
+      const tokEye = el("button", "pw-eye");
+      tokEye.type = "button";
+      tokEye.title = "Show or hide token";
+      tokEye.appendChild(makeSVG("eye", 14));
+      tokEye.addEventListener("click", () => {
+        tokInput.type = tokInput.type === "password" ? "text" : "password";
+      });
+
+      const ctSave = el("button", "pw-save", "Save");
+      ctSave.type = "button";
+
+      const isConfigured = isValidCustomTunnelUrl(settings.customTunnelUrl) && Boolean(settings.customTunnelToken);
+      const ctStatus = el(
+        "div",
+        "pw-status" + (isConfigured ? " active" : ""),
+        isConfigured
+          ? "Custom tunnel configured (point hostname to http://127.0.0.1:28452)"
+          : "Point your Cloudflare Tunnel hostname to http://127.0.0.1:28452"
+      );
+
+      const applyTunnel = () => {
+        const u = urlInput.value.trim().replace(/\/+$/, "").slice(0, 128);
+        const t = tokInput.value.trim().slice(0, 1024);
+        if (!isValidCustomTunnelUrl(u)) {
+          ctStatus.className = "pw-status err";
+          ctStatus.textContent = "Enter a valid https:// domain (e.g. https://listen.example.com)";
+          return;
+        }
+        if (!t) {
+          ctStatus.className = "pw-status err";
+          ctStatus.textContent = "Enter your Cloudflare Tunnel token";
+          return;
+        }
+        settings.customTunnelUrl = u;
+        settings.customTunnelToken = t;
+        _br.runtime.sendMessage({
+          type: "POPUP_SET_TUNNEL_CONFIG",
+          enabled: true,
+          url: u,
+          token: t,
+        });
+        ctStatus.className = "pw-status active";
+        ctStatus.textContent = "Saved! Restarting tunnel with " + u;
+      };
+
+      ctSave.addEventListener("click", applyTunnel);
+      tokInput.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); applyTunnel(); }
+      });
+
+      tokRow.appendChild(tokInput);
+      tokRow.appendChild(tokEye);
+      tokRow.appendChild(ctSave);
+      stack.appendChild(urlInput);
+      stack.appendChild(tokRow);
+      ctSec.appendChild(stack);
+      ctSec.appendChild(ctStatus);
+    }
+    panel.appendChild(ctSec);
   }
 
-  // YouTube.com Support toggle
-  const row2 = el("div", "setting-row");
-  const textCol2 = el("div");
-  textCol2.appendChild(el("div", "setting-name", "YouTube.com Support"));
-  textCol2.appendChild(el("div", "setting-desc", "Enable Rich Presence on regular YouTube videos"));
-
-  const label2 = el("label", "toggle");
-  const cb2 = document.createElement("input");
-  cb2.type = "checkbox";
-  cb2.checked = Boolean(settings.youtubeEnabled);
-  cb2.addEventListener("change", () => {
-    settings.youtubeEnabled = cb2.checked;
-    _br.runtime.sendMessage({ type: "POPUP_SET_YOUTUBE", value: cb2.checked });
-  });
-  const sl2 = el("span", "slider");
-  label2.appendChild(cb2);
-  label2.appendChild(sl2);
-
-  row2.appendChild(textCol2);
-  row2.appendChild(label2);
-  panel.appendChild(row2);
+  // General section
+  panel.appendChild(el("div", "setting-section", "General"));
+  panel.appendChild(makeToggleRow(
+    "YouTube.com Support",
+    "Enable Rich Presence on regular YouTube videos",
+    Boolean(settings.youtubeEnabled),
+    (v) => {
+      settings.youtubeEnabled = v;
+      _br.runtime.sendMessage({ type: "POPUP_SET_YOUTUBE", value: v });
+    }
+  ));
 
   const backBtn = el("button", "ctrl-btn ctrl-small", "\u2190 Back");
   backBtn.style.marginTop = "10px";

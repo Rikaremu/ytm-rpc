@@ -162,6 +162,50 @@
     );
   }
 
+  function getUpNextQueue(currentTitle) {
+    const items = [];
+    try {
+      if (!isNormalYoutube()) {
+        const nodes = Array.from(document.querySelectorAll("ytmusic-player-queue-item"));
+        if (!nodes.length) return items;
+        let startIdx = nodes.findIndex((n) => n.hasAttribute("selected"));
+        if (startIdx < 0 && currentTitle) {
+          startIdx = nodes.findIndex((n) => {
+            const t = n.querySelector(".song-title");
+            return t && (t.textContent || "").trim() === currentTitle;
+          });
+        }
+        const slice = startIdx >= 0 ? nodes.slice(startIdx + 1, startIdx + 7) : [];
+        for (const n of slice) {
+          const titleEl = n.querySelector(".song-title");
+          const artistEl = n.querySelector(".byline");
+          const durEl = n.querySelector(".duration");
+          const t = (titleEl && titleEl.textContent || "").trim().slice(0, 100);
+          if (!t) continue;
+          const a = (artistEl && artistEl.textContent || "").replace(/\s*-\s*Topic$/i, "").trim().slice(0, 80);
+          const d = (durEl && durEl.textContent || "").trim().slice(0, 16);
+          items.push({ title: t, artist: a, duration: d });
+        }
+      } else {
+        const nodes = Array.from(document.querySelectorAll("#playlist-items ytd-playlist-panel-video-renderer"));
+        if (!nodes.length) return items;
+        const startIdx = nodes.findIndex((n) => n.hasAttribute("selected"));
+        const slice = startIdx >= 0 ? nodes.slice(startIdx + 1, startIdx + 7) : [];
+        for (const n of slice) {
+          const titleEl = n.querySelector("#video-title");
+          const artistEl = n.querySelector("#byline");
+          const durEl = n.querySelector(".badge-shape-wiz__text, #text.ytd-thumbnail-overlay-time-status-renderer");
+          const t = (titleEl && titleEl.textContent || "").trim().slice(0, 100);
+          if (!t) continue;
+          const a = (artistEl && artistEl.textContent || "").replace(/\s*-\s*Topic$/i, "").trim().slice(0, 80);
+          const d = (durEl && durEl.textContent || "").trim().slice(0, 16);
+          items.push({ title: t, artist: a, duration: d });
+        }
+      }
+    } catch (_) {}
+    return items;
+  }
+
   function getState() {
     if (isNormalYoutube() && !isYoutubeEnabled) return { type: "EMPTY" };
     if (isHostAdShowing()) return { type: "AD_PLAYING" };
@@ -219,6 +263,8 @@
       ? Number(video.playbackRate.toFixed(2))
       : 1;
 
+    const upNext = getUpNextQueue(title);
+
     return {
       type:               "STATE",
       title:              title,
@@ -233,8 +279,14 @@
       source:             isNormalYoutube() ? "youtube" : "ytmusic",
       videoId:            videoId,
       songUrl:            cleanSongUrl(videoId),
+      upNext:             upNext,
       timestamp:          Date.now(),
     };
+  }
+
+  function queueSig(list) {
+    if (!Array.isArray(list) || !list.length) return "";
+    return list.map((x) => `${x.title || ""}|${x.artist || ""}|${x.duration || ""}`).join(";;");
   }
 
   function sendUpdate(force = false) {
@@ -260,6 +312,7 @@
       lastSent.videoId !== state.videoId || lastSent.isLive !== state.isLive ||
       lastSent.playbackRate !== state.playbackRate ||
       lastSent.explicitBehindLive !== state.explicitBehindLive ||
+      queueSig(lastSent.upNext) !== queueSig(state.upNext) ||
       Math.abs((lastSent.currentTime || 0) - state.currentTime) > 4;
     if (sig) {
       lastSent = state;

@@ -23,7 +23,7 @@ def find_asset(name):
 
 APPDATA       = os.environ.get("APPDATA", EXE_DIR)
 INSTALL_DIR   = os.path.join(APPDATA, "ytm-rpc")
-APP_VERSION   = "1.3.2.2"
+APP_VERSION   = "1.4.0"
 VERSION_FILE  = os.path.join(INSTALL_DIR, "version.txt")
 HOST_DIR      = os.path.join(APPDATA, "Mozilla", "NativeMessagingHosts")
 MANIFEST_PATH = os.path.join(HOST_DIR, "ytm_rpc_host.json")

@@ -28,7 +28,7 @@ import hashlib
 import hmac
 import math
 import secrets
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote_plus
 
 # PyInstaller compatibility: when built with --noconsole, stdin/stdout are None.
 if sys.stdin is None:
@@ -157,9 +157,31 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .credits a{display:inline-flex;align-items:center;gap:4px;color:#777;text-decoration:none;transition:color .15s;}
 .credits a:hover{color:#ddd;}
 .credits svg{width:14px;height:14px;fill:currentColor;display:block;}
+.react-stage{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:20;}
+.react-float{position:absolute;bottom:18%;font-size:28px;line-height:1;opacity:0;will-change:transform,opacity;animation:reactFloat 1.8s ease-out forwards;}
+@keyframes reactFloat{0%{transform:translateY(0) scale(.7);opacity:0}15%{opacity:1;transform:translateY(-24px) scale(1.1)}100%{transform:translateY(-220px) scale(.95);opacity:0}}
+.react-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid #1e1e1e;}
+.react-btn{flex:1;background:#1b1b1b;border:1px solid #262626;border-radius:8px;padding:6px 0;font-size:15px;line-height:1;cursor:pointer;transition:transform .1s,background .15s,border-color .15s;}
+.react-btn:hover{background:#252525;border-color:#3a3a3a;transform:translateY(-1px);}
+.react-btn:active{transform:scale(.9);}
+.react-btn:disabled{opacity:.45;cursor:not-allowed;transform:none;}
+.queue-box{display:none;margin-top:10px;border-top:1px solid #1e1e1e;padding-top:8px;}
+.queue-box.show{display:block;}
+.queue-toggle{width:100%;background:none;border:none;color:#888;font-size:11px;font-weight:700;letter-spacing:.3px;display:flex;align-items:center;justify-content:space-between;padding:4px 2px;cursor:pointer;}
+.queue-toggle:hover{color:#ddd;}
+.queue-list{display:none;margin-top:6px;max-height:165px;overflow-y:auto;padding-right:2px;}
+.queue-box.open .queue-list{display:block;}
+.queue-item{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;font-size:11px;}
+.queue-item:nth-child(odd){background:#181818;}
+.queue-idx{color:#555;font-size:10px;width:14px;text-align:right;flex-shrink:0;font-variant-numeric:tabular-nums;}
+.queue-meta{flex:1;min-width:0;}
+.queue-title{color:#ddd;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.queue-artist{color:#777;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.queue-dur{color:#555;font-size:10px;flex-shrink:0;font-variant-numeric:tabular-nums;}
 </style>
 </head>
 <body>
+<div class="react-stage" id="react-stage" aria-hidden="true"></div>
 <div class="card" id="card">
   <div class="join-overlay" id="join-overlay">
     <div class="join-icon" id="join-icon">&#127925;</div>
@@ -193,6 +215,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
         <input id="vol-slider" class="vol-slider" type="range" min="0" max="100" value="100">
       </div>
     </div>
+    <div class="react-bar" id="react-bar" aria-label="Send reaction">
+      <button type="button" class="react-btn" data-emoji="&#10084;&#65039;" title="Love">&#10084;&#65039;</button>
+      <button type="button" class="react-btn" data-emoji="&#128293;" title="Fire">&#128293;</button>
+      <button type="button" class="react-btn" data-emoji="&#127925;" title="Vibe">&#127925;</button>
+      <button type="button" class="react-btn" data-emoji="&#128079;" title="Clap">&#128079;</button>
+      <button type="button" class="react-btn" data-emoji="&#128557;" title="Feels">&#128557;</button>
+      <button type="button" class="react-btn" data-emoji="&#129327;" title="Mind blown">&#129327;</button>
+    </div>
+    <div class="queue-box" id="queue-box">
+      <button type="button" class="queue-toggle" id="queue-toggle"><span id="queue-label">Up Next</span><span id="queue-arrow">&#9662;</span></button>
+      <div class="queue-list" id="queue-list"></div>
+    </div>
     <a id="open-link" class="btn btn-red" href="https://music.youtube.com" target="_blank" rel="noopener noreferrer">Open in YouTube Music &#8599;</a>
   </div>
 </div>
@@ -208,6 +242,7 @@ var hostBehindLive=0,hostDvrWindow=0,liveEdgeBase=null,liveEdgeTs=0,liveCalibrat
 var pendingBufferSync=false,lastSeekAt=0,activeRate=1,embedFailed=false;
 var videoMode=false,userModeChoice=null,savedVol=100,isMuted=false;
 var authRequired=false,authed=true,wantsJoin=false,sessionPw='';
+var lastReactSent=0,lastQueueSig='';
 try{var sv=parseInt(localStorage.getItem('ytm_vol'),10);if(!isNaN(sv)&&sv>=0&&sv<=100)savedVol=sv;}catch(_){}
 var SEEK_LEAD_SEC=0.25,SEEK_COOLDOWN_MS=4000,BIG_JUMP_SEC=6.0,BIG_JUMP_COOLDOWN_MS=1000,HARD_SEEK_SEC=2.2,BUFFER_SYNC_MIN_SEC=0.55;
 var LIVE_EDGE_TOL_SEC=15;
@@ -527,6 +562,63 @@ window.onYouTubeIframeAPIReady=function(){
   });
 };
 
+function spawnReaction(emoji){
+  var stage=qs('#react-stage');
+  if(!stage||!emoji)return;
+  while(stage.childNodes.length>=24){stage.removeChild(stage.firstChild);}
+  var sp=document.createElement('span');
+  sp.className='react-float';
+  sp.textContent=emoji;
+  sp.style.left=(14+Math.random()*72).toFixed(1)+'%';
+  sp.addEventListener('animationend',function(){if(sp.parentNode)sp.parentNode.removeChild(sp);});
+  stage.appendChild(sp);
+}
+
+function sendReaction(emoji){
+  if(!joined||!authed||!ws||ws.readyState!==1)return;
+  var now=performance.now();
+  if(now-lastReactSent<800)return;
+  lastReactSent=now;
+  try{ws.send(JSON.stringify({type:'REACT',emoji:emoji}));}catch(_){}
+}
+
+function renderUpNext(items){
+  var box=qs('#queue-box'),list=qs('#queue-list'),lbl=qs('#queue-label');
+  if(!box||!list)return;
+  if(!Array.isArray(items)||items.length===0){
+    if(lastQueueSig!==''){
+      lastQueueSig='';
+      box.classList.remove('show','open');
+      while(list.firstChild)list.removeChild(list.firstChild);
+    }
+    return;
+  }
+  var sig=items.map(function(it){return (it.title||'')+'|'+(it.artist||'')+'|'+(it.duration||'');}).join('\n');
+  if(sig===lastQueueSig)return;
+  lastQueueSig=sig;
+  if(lbl)lbl.textContent='Up Next ('+items.length+')';
+  while(list.firstChild)list.removeChild(list.firstChild);
+  for(var i=0;i<items.length;i++){
+    var it=items[i];
+    var row=document.createElement('div');row.className='queue-item';
+    var idx=document.createElement('span');idx.className='queue-idx';idx.textContent=String(i+1);
+    var meta=document.createElement('div');meta.className='queue-meta';
+    var t=document.createElement('div');t.className='queue-title';t.textContent=it.title||'';
+    meta.appendChild(t);
+    if(it.artist){
+      var ar=document.createElement('div');ar.className='queue-artist';ar.textContent=it.artist;
+      meta.appendChild(ar);
+    }
+    row.appendChild(idx);row.appendChild(meta);
+    if(it.duration){
+      var du=document.createElement('span');du.className='queue-dur';du.textContent=it.duration;
+      row.appendChild(du);
+    }
+    list.appendChild(row);
+  }
+  box.classList.add('show');
+}
+
 function showPasswordLock(errMsg){
   authRequired=true;authed=false;wantsJoin=false;
   var box=qs('#pw-box'),err=qs('#pw-err'),inp=qs('#pw-input'),btn=qs('#join-btn');
@@ -556,6 +648,7 @@ function clearPlaybackForLock(reason){
   qs('#pulse').className='pulse-ring';
   var a=qs('#art');a.removeAttribute('src');a.style.display='none';qs('#art-ph').style.display='flex';
   var ol=qs('#open-link');ol.href='https://music.youtube.com';ol.textContent='Open in YouTube Music \u2197';
+  renderUpNext([]);
   showPasswordLock(reason||'Host changed the password. Please enter the new password to join stream.');
 }
 
@@ -613,6 +706,7 @@ function updateUI(state){
   var a=qs('#art');
   if(state.artworkUrl&&state.artworkUrl.indexOf('https://')===0){a.src=state.artworkUrl;a.style.display='block';qs('#art-ph').style.display='none';}
   else{a.removeAttribute('src');a.style.display='none';qs('#art-ph').style.display='flex';}
+  renderUpNext(state.upNext);
 }
 
 function applyState(state){
@@ -720,6 +814,10 @@ function connect(){
       if(wantsJoin){wantsJoin=false;joinStream();}
       return;
     }
+    if(state.type==='REACT'&&typeof state.emoji==='string'){
+      if(joined&&authed)spawnReaction(state.emoji);
+      return;
+    }
     evtCount++;updateDebugReadout();
     if(state.type==='CLEAR'){
       localPaused=true;
@@ -733,6 +831,7 @@ function connect(){
       pendingBufferSync=false;
       setRateSafe(1);
       renderLiveProgress();
+      renderUpNext([]);
       qs('#song').textContent='Host stopped playing';qs('#artist').textContent='\u2014';
       qs('#join-song').textContent='Waiting for stream\u2026';qs('#join-artist').textContent='';
       qs('#sync').textContent=joined?'Host stopped':'Tap Join Stream to listen';
@@ -751,6 +850,17 @@ if(pwInput)pwInput.addEventListener('keydown',function(ev){if(ev.key==='Enter'){
 if(modeBtn)modeBtn.addEventListener('click',toggleVideoMode);
 if(volBtn)volBtn.addEventListener('click',toggleMute);
 if(volSlider)volSlider.addEventListener('input',function(){onVolumeChange(this.value);});
+var reactBtns=document.querySelectorAll('.react-btn');
+for(var ri=0;ri<reactBtns.length;ri++){
+  (function(b){b.addEventListener('click',function(){sendReaction(b.getAttribute('data-emoji')||'');});})(reactBtns[ri]);
+}
+var qToggle=qs('#queue-toggle');
+if(qToggle)qToggle.addEventListener('click',function(){
+  var box=qs('#queue-box'),arr=qs('#queue-arrow');
+  if(!box)return;
+  var isOpen=box.classList.toggle('open');
+  if(arr)arr.textContent=isOpen?'\u25b4':'\u25be';
+});
 connect();
 </script>
 </body>
@@ -873,6 +983,58 @@ def _hash_room_password(raw_pw) -> bytes | None:
     return hashlib.sha256(cleaned.encode("utf-8")).digest()
 
 
+def _clean_up_next(raw) -> list[dict]:
+    """Sanitize up to 6 upcoming queue items from content.js."""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw[:6]:
+        if not isinstance(item, dict):
+            continue
+        title = _clean_text(item.get("title"), 100).strip()
+        if not title:
+            continue
+        out.append({
+            "title":    title,
+            "artist":   _clean_text(item.get("artist"), 80).strip(),
+            "duration": _clean_text(item.get("duration"), 16).strip(),
+        })
+    return out
+
+
+_CUSTOM_HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?)+$")
+
+
+def _clean_custom_tunnel_url(raw) -> str | None:
+    """Validate an https:// public hostname for a custom named Cloudflare Tunnel."""
+    if not isinstance(raw, str):
+        return None
+    s = _CTRL_CHARS_RE.sub("", raw).strip().rstrip("/")
+    if not s or len(s) > 128:
+        return None
+    try:
+        p = urlparse(s)
+        host = (p.hostname or "").lower()
+        if p.scheme != "https" or not host or p.username or p.password:
+            return None
+        if p.path not in ("", "/") or p.query or p.fragment or p.port is not None:
+            return None
+        if not _CUSTOM_HOST_RE.fullmatch(host):
+            return None
+        if host == "localhost" or host.endswith(".local") or host.endswith(".internal"):
+            return None
+        return f"https://{host}"
+    except Exception:
+        return None
+
+
+def _clean_tunnel_token(raw) -> str:
+    """Strip whitespace and control chars from a Cloudflare Tunnel token (never logged)."""
+    if not isinstance(raw, str):
+        return ""
+    return _CTRL_CHARS_RE.sub("", raw).strip()[:1024]
+
+
 # WebSocket + HTTP Sync Server
 
 AUTH_MAX_ATTEMPTS = 5
@@ -880,6 +1042,10 @@ AUTH_WINDOW_SEC = 60.0
 AUTH_LOCKOUT_SEC = 30.0
 AUTH_MAX_TRACKED_IPS = 500
 AUTH_REVOKED_REASON = "Host changed the password. Please enter the new password to join stream."
+ALLOWED_REACTIONS = ("\u2764\ufe0f", "\U0001f525", "\U0001f3b5", "\U0001f44f", "\U0001f62d", "\U0001f92f")
+REACT_MIN_INTERVAL_SEC = 0.8
+REACT_WINDOW_SEC = 10.0
+REACT_MAX_PER_WINDOW = 5
 
 
 class SyncServer:
@@ -1104,6 +1270,8 @@ class SyncServer:
                 snap = self._live_snapshot()
                 if snap:
                     await websocket.send(json.dumps(snap, ensure_ascii=False))
+            last_react_mono = 0.0
+            react_times: list[float] = []
             async for raw in websocket:
                 if not isinstance(raw, str):
                     continue
@@ -1111,7 +1279,28 @@ class SyncServer:
                     msg = json.loads(raw)
                 except Exception:
                     continue
-                if not isinstance(msg, dict) or msg.get("type") != "AUTH":
+                if not isinstance(msg, dict):
+                    continue
+                mtype = msg.get("type")
+                if mtype == "REACT":
+                    with self._clients_lock:
+                        is_authed = websocket in self._clients
+                    if not is_authed:
+                        continue
+                    emoji = msg.get("emoji")
+                    if emoji not in ALLOWED_REACTIONS:
+                        continue
+                    now_m = time.monotonic()
+                    if (now_m - last_react_mono) < REACT_MIN_INTERVAL_SEC:
+                        continue
+                    react_times = [t for t in react_times if (now_m - t) <= REACT_WINDOW_SEC]
+                    if len(react_times) >= REACT_MAX_PER_WINDOW:
+                        continue
+                    last_react_mono = now_m
+                    react_times.append(now_m)
+                    await self._broadcast_async(json.dumps({"type": "REACT", "emoji": emoji}, ensure_ascii=False))
+                    continue
+                if mtype != "AUTH":
                     continue
                 with self._clients_lock:
                     already_authed = websocket in self._clients
@@ -1406,6 +1595,82 @@ def start_cloudflare_tunnel(port: int) -> str | None:
         return None
 
 
+def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
+    """
+    Start a named Cloudflare Tunnel using a user-supplied token (passed via env var, never argv/logs)
+    and return the validated public_url once connected (or alive past startup).
+    """
+    global _cf_process
+    clean_url = _clean_custom_tunnel_url(public_url)
+    clean_tok = _clean_tunnel_token(token)
+    if not clean_url or not clean_tok:
+        log.warning("Custom Cloudflare tunnel config incomplete (valid https URL and token required)")
+        return None
+    cf = _find_cloudflared()
+    if not cf or not os.path.exists(cf):
+        log.warning("cloudflared not found — custom tunnel unavailable")
+        return None
+
+    try:
+        if _cf_process is not None:
+            try:
+                _cf_process.kill()
+            except Exception:
+                pass
+            _cf_process = None
+
+        env = dict(os.environ)
+        env["TUNNEL_TOKEN"] = clean_tok
+        proc = subprocess.Popen(
+            [cf, "tunnel", "--no-autoupdate", "run"],
+            stdin=subprocess.DEVNULL,   # CRITICAL: do not inherit native messaging pipe
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=env,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        _cf_process = proc
+
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                log.warning(f"Custom cloudflared exited early (code={proc.returncode})")
+                return None
+            line = proc.stdout.readline()
+            if not line:
+                break
+            if "Registered tunnel connection" in line or "Initial protocol" in line:
+                log.info(f"Custom Cloudflare tunnel connected: {clean_url}")
+                threading.Thread(
+                    target=_drain_pipe,
+                    args=(proc.stdout,),
+                    daemon=True,
+                ).start()
+                return clean_url
+            if "Provided Tunnel token is not valid" in line or "unauthorized" in line.lower():
+                log.warning("Custom cloudflared rejected tunnel token")
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                return None
+
+        if proc.poll() is None:
+            log.info(f"Custom Cloudflare tunnel running: {clean_url}")
+            threading.Thread(
+                target=_drain_pipe,
+                args=(proc.stdout,),
+                daemon=True,
+            ).start()
+            return clean_url
+        log.warning("Custom cloudflared stopped before registering a connection")
+        return None
+    except Exception as e:
+        log.error(f"Custom cloudflared tunnel failed: {e}")
+        return None
+
+
 def _check_url_alive(url: str) -> bool:
     """Quick HTTP check — does the tunnel URL still respond?"""
     try:
@@ -1449,6 +1714,14 @@ def save_tunnel_url(url: str):
 _sync_server: SyncServer | None = None
 _tunnel_url: str | None = None
 _listen_along_enabled: bool = False
+_custom_tunnel_enabled: bool = False
+_custom_tunnel_url: str = ""
+_custom_tunnel_token: str = ""
+_rpc_settings: dict = {
+    "showSessionTimer": True,
+    "showPaused": False,
+    "showLyricsButton": False,
+}
 
 
 def _format_listened(sec: float) -> str:
@@ -1725,6 +1998,7 @@ class DiscordRPC:
 
             # Broadcast high-precision float currentTime, playbackRate & live/DVR state
             # (even when paused so listeners stay connected and see "Host paused")
+            up_next = _clean_up_next(data.get("upNext"))
             if broadcast and _sync_server is not None and _listen_along_enabled:
                 _sync_server.broadcast({
                     "type":         "STATE",
@@ -1741,10 +2015,11 @@ class DiscordRPC:
                     "playbackRate": round(rate, 2),
                     "source":       source,
                     "songUrl":      clean_url,
+                    "upNext":       up_next,
                 })
 
-            # Auto-hide Discord card while paused (preserves 5-minute session and keeps listeners connected)
-            if paused:
+            # Auto-hide Discord card while paused unless user opted into Show When Paused
+            if paused and not _rpc_settings.get("showPaused", False):
                 self._clear_discord_only()
                 return
 
@@ -1752,16 +2027,16 @@ class DiscordRPC:
                 return
 
             try:
-                from pypresence import ActivityType
+                from pypresence import ActivityType, StatusDisplayType
 
                 now   = time.time()
                 start = None
                 end   = None
-                if is_live:
-                    # Livestreams have no end time; show elapsed time since tuning in
-                    start = int(self._live_started_at or now)
-                else:
-                    if dur > 0:
+                if not paused:
+                    if is_live:
+                        # Livestreams have no end time; show elapsed time since tuning in
+                        start = int(self._live_started_at or now)
+                    elif dur > 0:
                         start = int(now - cur_float)
                         end   = int(now - cur_float + dur)
 
@@ -1769,7 +2044,9 @@ class DiscordRPC:
                 listened_str = _format_listened(self._current_listened_seconds())
 
                 state_parts = []
-                if is_live:
+                if paused:
+                    state_parts.append("\u23f8 Paused")
+                elif is_live:
                     if behind_live >= 20:
                         state_parts.append(f"\u23ea -{_format_listened(behind_live)} LIVE")
                     else:
@@ -1777,7 +2054,8 @@ class DiscordRPC:
                 state_parts.append(f"by {artist}" if artist else "YouTube Music")
                 if abs(rate - 1.0) >= 0.01:
                     state_parts.append(f"{rate:g}x")
-                state_parts.append(listened_str)
+                if _rpc_settings.get("showSessionTimer", True):
+                    state_parts.append(listened_str)
 
                 listeners = (
                     _sync_server.listener_count
@@ -1792,13 +2070,20 @@ class DiscordRPC:
                 buttons = [{"label": open_lbl, "url": clean_url}]
                 if _tunnel_url and _listen_along_enabled:
                     buttons.append({"label": "\U0001f3a7 Listen Along", "url": _tunnel_url})
+                elif _rpc_settings.get("showLyricsButton", False) and not is_live and title:
+                    q = quote_plus(f"{title} {artist}".strip() if artist else title)
+                    lyrics_url = f"https://genius.com/search?q={q}"[:256]
+                    buttons.append({"label": "\U0001f50d Search Lyrics", "url": lyrics_url})
 
                 kwargs = dict(
-                    details       = title[:128].ljust(2),
-                    state         = state_str[:128].ljust(2),
-                    large_image   = large_image,
-                    activity_type = ActivityType.LISTENING,
-                    buttons       = buttons,
+                    details             = title[:128].ljust(2),
+                    details_url         = clean_url[:256],
+                    state               = state_str[:128].ljust(2),
+                    large_image         = large_image,
+                    large_url           = clean_url[:256],
+                    activity_type       = ActivityType.LISTENING,
+                    status_display_type = StatusDisplayType.DETAILS,
+                    buttons             = buttons,
                 )
                 if start:
                     kwargs["start"] = start
@@ -1843,7 +2128,15 @@ def reconnect_loop(rpc: DiscordRPC, stop: threading.Event):
 
 # Master / Slave UDP IPC authentication
 
-_ALLOWED_UDP_MSG_TYPES = {"UPDATE", "CLEAR", "TUNNEL_ON", "TUNNEL_OFF", "SET_PASSWORD"}
+_ALLOWED_UDP_MSG_TYPES = {
+    "UPDATE",
+    "CLEAR",
+    "TUNNEL_ON",
+    "TUNNEL_OFF",
+    "SET_PASSWORD",
+    "SET_RPC_SETTINGS",
+    "SET_TUNNEL_CONFIG",
+}
 
 
 def _write_ipc_token(token: str):
@@ -1940,7 +2233,7 @@ def main():
     else:
         log.info("Bridge starting as SLAVE (forwarding to Master)")
 
-    send_message({"type": "READY", "version": "1.3.2", "tunnelUrl": None, "master": is_master})
+    send_message({"type": "READY", "version": "1.4.0", "tunnelUrl": None, "master": is_master})
     if is_master and rpc is not None:
         threading.Thread(target=reconnect_loop, args=(rpc, stop_event), daemon=True, name="Discord-IPC").start()
 
@@ -1955,16 +2248,20 @@ def main():
             if not _listen_along_enabled or _sync_server is None:
                 return
             actual_port = _sync_server.port
-            existing = load_saved_tunnel_url()
-            if not _listen_along_enabled:
-                return
-            if existing:
-                _tunnel_url = existing
-                if rpc:
-                    rpc.update(broadcast=False)
-                return
-            log.info(f"Starting new Cloudflare tunnel on port {actual_port}...")
-            url = start_cloudflare_tunnel(actual_port)
+            if _custom_tunnel_enabled:
+                log.info("Starting custom Cloudflare tunnel...")
+                url = start_custom_cloudflare_tunnel(_custom_tunnel_token, _custom_tunnel_url)
+            else:
+                existing = load_saved_tunnel_url()
+                if not _listen_along_enabled:
+                    return
+                if existing:
+                    _tunnel_url = existing
+                    if rpc:
+                        rpc.update(broadcast=False)
+                    return
+                log.info(f"Starting new Cloudflare tunnel on port {actual_port}...")
+                url = start_cloudflare_tunnel(actual_port)
             if not _listen_along_enabled:
                 stop_cloudflare_tunnel()
                 return
@@ -2011,6 +2308,7 @@ def main():
 
     def handle_msg(msg):
         global _listen_along_enabled, _tunnel_url
+        global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token
         mtype = msg.get("type")
         log.info(f"Handling msg type={mtype}")
         if mtype == "UPDATE":
@@ -2035,6 +2333,39 @@ def main():
         elif mtype == "SET_PASSWORD":
             if _sync_server is not None:
                 _sync_server.set_room_password(bool(msg.get("enabled")), msg.get("password") or "")
+        elif mtype == "SET_RPC_SETTINGS":
+            changed = False
+            for k in ("showSessionTimer", "showPaused", "showLyricsButton"):
+                if k in msg:
+                    v = bool(msg.get(k))
+                    if _rpc_settings.get(k) != v:
+                        _rpc_settings[k] = v
+                        changed = True
+            if changed and rpc:
+                rpc.update(broadcast=False)
+        elif mtype == "SET_TUNNEL_CONFIG":
+            new_enabled = bool(msg.get("enabled"))
+            new_url = _clean_custom_tunnel_url(msg.get("url")) or ""
+            new_token = _clean_tunnel_token(msg.get("token"))
+            changed = (
+                new_enabled != _custom_tunnel_enabled
+                or new_url != _custom_tunnel_url
+                or new_token != _custom_tunnel_token
+            )
+            _custom_tunnel_enabled = new_enabled
+            _custom_tunnel_url = new_url
+            _custom_tunnel_token = new_token
+            if changed and is_master and _listen_along_enabled:
+                stop_cloudflare_tunnel()
+                if rpc:
+                    rpc.update(broadcast=False)
+                def _restart_tunnel():
+                    for _ in range(40):
+                        if not _tunnel_starting:
+                            break
+                        time.sleep(0.05)
+                    start_tunnel()
+                threading.Thread(target=_restart_tunnel, daemon=True, name="CF-Tunnel-Restart").start()
 
     while True:
         try:

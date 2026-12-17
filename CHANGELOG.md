@@ -1,4 +1,18 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-17 (v1.4.0 - Discord Sidebar Song Title, Clickable Links, RPC Settings, Listen Along Reactions & Up Next, Custom Tunnel)
+
+### Added & Changed
+- **Discord Sidebar Song Title (`bridge/ytm_bridge.py`):** Enabled `StatusDisplayType.DETAILS` by default so Discord's member list displays `"Listening to [Song Title]"` instead of `"Listening to YouTube Music"`.
+- **Clickable Song Title & Artwork (`bridge/ytm_bridge.py`):** Added `details_url` and `large_url` pointing to the validated YouTube Music / YouTube track URL so clicking the title or cover art on Discord opens the track directly.
+- **Customizable Discord RPC Settings (`extension/popup.js`, `background.js`, `ytm_bridge.py`):** Added **Discord Status** toggles in extension Settings:
+  - **Session Timer** (on by default): Show or hide elapsed session listening time (`43m`) on Discord.
+  - **Show When Paused** (off by default): Optionally keep the Discord status card visible with a `⏸ Paused` badge (and no moving progress bar) instead of auto-hiding while paused.
+  - **Search Lyrics Button** (off by default): Optionally add a `🔍 Search Lyrics` Genius search link button when Listen Along is off on non-livestream tracks.
+- **Listen Along Live Reactions & Up Next Queue (`extension/content.js`, `bridge/ytm_bridge.py`):**
+  - Added floating emoji reactions (`❤️`, `🔥`, `🎵`, `👏`, `😭`, `🤯`) over the existing authenticated WebSocket with strict server-side allowlist and per-connection rate limiting.
+  - Added a collapsible **Up Next** queue preview on the Listen Along page showing up to 6 upcoming tracks whenever YouTube Music / YouTube's queue DOM is populated (hidden automatically when empty).
+- **Custom Cloudflare Tunnel Support (`extension/popup.js`, `background.js`, `ytm_bridge.py`):** Added an optional **Custom Tunnel** sub-section under Listen Along allowing users to provide their own `https://` domain and Cloudflare Tunnel token (passed strictly via `TUNNEL_TOKEN` environment variable, never CLI arguments or logs) for a permanent Listen Along URL.
+
 ## Date: 2026-12-09 (v1.3.2.2 - Onedir Bridge Runtime, Custom Icon & Windows PE Metadata)
 
 ### Changed

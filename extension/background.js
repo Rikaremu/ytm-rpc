@@ -18,13 +18,31 @@ let settings = {
   youtubeEnabled: false,
   roomPasswordEnabled: false,
   roomPassword: "",
+  showSessionTimer: true,
+  showPaused: false,
+  showLyricsButton: false,
+  customTunnelEnabled: false,
+  customTunnelUrl: "",
+  customTunnelToken: "",
 };
 
 function syncBridgeSettings() {
   postToNative({
+    type: "SET_RPC_SETTINGS",
+    showSessionTimer: settings.showSessionTimer !== false,
+    showPaused: Boolean(settings.showPaused),
+    showLyricsButton: Boolean(settings.showLyricsButton),
+  });
+  postToNative({
     type: "SET_PASSWORD",
     enabled: Boolean(settings.roomPasswordEnabled),
     password: typeof settings.roomPassword === "string" ? settings.roomPassword : "",
+  });
+  postToNative({
+    type: "SET_TUNNEL_CONFIG",
+    enabled: Boolean(settings.customTunnelEnabled),
+    url: typeof settings.customTunnelUrl === "string" ? settings.customTunnelUrl : "",
+    token: typeof settings.customTunnelToken === "string" ? settings.customTunnelToken : "",
   });
   postToNative({ type: settings.listenAlong ? "TUNNEL_ON" : "TUNNEL_OFF" });
 }
@@ -315,6 +333,40 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "POPUP_SET_YOUTUBE") {
     settings.youtubeEnabled = Boolean(msg.value);
     saveSettings();
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === "POPUP_SET_RPC_SETTINGS") {
+    if ("showSessionTimer" in msg) settings.showSessionTimer = Boolean(msg.showSessionTimer);
+    if ("showPaused" in msg) settings.showPaused = Boolean(msg.showPaused);
+    if ("showLyricsButton" in msg) settings.showLyricsButton = Boolean(msg.showLyricsButton);
+    saveSettings();
+    postToNative({
+      type: "SET_RPC_SETTINGS",
+      showSessionTimer: settings.showSessionTimer !== false,
+      showPaused: Boolean(settings.showPaused),
+      showLyricsButton: Boolean(settings.showLyricsButton),
+    });
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === "POPUP_SET_TUNNEL_CONFIG") {
+    settings.customTunnelEnabled = Boolean(msg.enabled);
+    if (typeof msg.url === "string") {
+      settings.customTunnelUrl = msg.url.trim().slice(0, 128);
+    }
+    if (typeof msg.token === "string") {
+      settings.customTunnelToken = msg.token.trim().slice(0, 1024);
+    }
+    saveSettings();
+    postToNative({
+      type: "SET_TUNNEL_CONFIG",
+      enabled: settings.customTunnelEnabled,
+      url: settings.customTunnelUrl,
+      token: settings.customTunnelToken,
+    });
     sendResponse({ ok: true });
     return true;
   }
