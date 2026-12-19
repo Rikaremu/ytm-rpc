@@ -23,7 +23,7 @@ def find_asset(name):
 
 APPDATA       = os.environ.get("APPDATA", EXE_DIR)
 INSTALL_DIR   = os.path.join(APPDATA, "ytm-rpc")
-APP_VERSION   = "1.4.0"
+APP_VERSION   = "1.4.1"
 VERSION_FILE  = os.path.join(INSTALL_DIR, "version.txt")
 HOST_DIR      = os.path.join(APPDATA, "Mozilla", "NativeMessagingHosts")
 MANIFEST_PATH = os.path.join(HOST_DIR, "ytm_rpc_host.json")
@@ -396,23 +396,55 @@ def do_install(log):
     log(f"Recorded installed version: v{APP_VERSION}")
     log("Done!")
 
+def _kill_processes_in_dir(exe_name, target_dir, log):
+    import subprocess
+    CREATE_NO_WINDOW = 0x08000000
+    norm_dir = os.path.normpath(target_dir).rstrip("\\/") + os.sep
+    ps_script = (
+        "$dir = $env:YTM_KILL_DIR; "
+        "$name = $env:YTM_KILL_NAME; "
+        "$killed = 0; "
+        "Get-CimInstance Win32_Process -Filter (\"Name='\" + $name + \"'\") -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) } | "
+        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $killed++ }; "
+        "Write-Output $killed"
+    )
+    env = dict(os.environ)
+    env["YTM_KILL_DIR"] = norm_dir
+    env["YTM_KILL_NAME"] = exe_name
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            capture_output=True, text=True, env=env, creationflags=CREATE_NO_WINDOW, timeout=15,
+        )
+        lines = [ln.strip() for ln in (res.stdout or "").splitlines() if ln.strip()]
+        cnt = int(lines[-1]) if lines else 0
+        if cnt > 0:
+            log(f"-> Terminated {cnt} {exe_name} process(es) inside {target_dir}.")
+        else:
+            log(f"-> No active {exe_name} found inside {target_dir}.")
+        return cnt, res.returncode == 0
+    except Exception as e:
+        log(f"-> Scoped lookup for {exe_name} failed ({e}).")
+        return 0, False
+
+
 def kill_bridge(log):
     import subprocess
     import time
-    
     CREATE_NO_WINDOW = 0x08000000
+
     log("Checking for running bridge processes...")
-    
-    res1 = subprocess.run(["taskkill", "/F", "/T", "/IM", "ytm_bridge.exe"], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
-    if res1.returncode == 0:
-        log("-> Terminated ytm_bridge.exe process tree successfully.")
-    else:
-        log(f"-> No active ytm_bridge.exe found (Code {res1.returncode}).")
-        
-    res2 = subprocess.run(["taskkill", "/F", "/T", "/IM", "cloudflared.exe"], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
-    if res2.returncode == 0:
-        log("-> Terminated orphaned cloudflared.exe successfully.")
-        
+    _, ok_bridge = _kill_processes_in_dir("ytm_bridge.exe", INSTALL_DIR, log)
+    if not ok_bridge:
+        res1 = subprocess.run(["taskkill", "/F", "/T", "/IM", "ytm_bridge.exe"], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
+        if res1.returncode == 0:
+            log("-> Terminated ytm_bridge.exe process tree successfully.")
+        else:
+            log(f"-> No active ytm_bridge.exe found (Code {res1.returncode}).")
+
+    # Strictly terminate only cloudflared.exe inside INSTALL_DIR so unrelated user tunnels are never touched
+    _kill_processes_in_dir("cloudflared.exe", INSTALL_DIR, log)
     time.sleep(1.2)
 
 def do_uninstall(log):
@@ -671,7 +703,7 @@ class App(tk.Tk):
             else:
                 self._dot.configure(fg=GREEN)
                 self._status_title.configure(text=f"Fully installed (v{APP_VERSION})", fg=FG)
-                self._status_body.configure(text=f"The bridge is running. The extension is installed in: {ext_list_str}.")
+                self._status_body.configure(text=f"The companion bridge is installed. The extension is installed in: {ext_list_str}.")
             render_buttons()
 
     # Install

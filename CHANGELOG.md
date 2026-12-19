@@ -1,4 +1,16 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-19 (v1.4.1 - Live Popup Status & Copy Link, RPC Spam Fix, Scoped Process Cleanup & MediaSession)
+
+### Fixed & Added
+- **Fixed 4-Second RPC & WebSocket Spam (`extension/content.js`):** Compared playback position against elapsed-adjusted expected time (`expectedTime(lastSent)`) instead of raw `lastSent.currentTime`, eliminating redundant Discord IPC updates and WebSocket broadcasts every 4 seconds during normal playback (now updates only on track change, seek `> 3s`, pause/resume, speed/queue change, or a quiet 60-second session-timer heartbeat).
+- **Live Discord & Listen Along Status Bar in Popup (`bridge/ytm_bridge.py`, `extension/background.js`, `popup.html`, `popup.js`):** Added thread-safe `STATUS` events from the companion bridge so the extension popup now shows:
+  - Real Discord Desktop connection status (amber `"Discord not running"` instead of a misleading green dot when Discord is closed).
+  - A compact Listen Along bar with **1-click Copy Link**, an open-in-tab button, live **`🎧 N listening`** count, and clear tunnel status/error messages (`Starting tunnel...`, Cloudflare `429`, invalid custom token).
+- **Quick Tunnel Registration Wait (`bridge/ytm_bridge.py`):** `start_cloudflare_tunnel()` now waits for `cloudflared` to log `Registered tunnel connection` before advertising the URL to Discord and the popup.
+- **Scoped Process Termination (`installer.py`):** `kill_bridge()` now terminates only `ytm_bridge.exe` and `cloudflared.exe` processes running inside `%APPDATA%\ytm-rpc\`, leaving unrelated `cloudflared.exe` tunnels on the user's machine untouched.
+- **Focus Existing YTM Tab (`extension/background.js`):** Clicking **Open** in the popup now switches to and focuses your active YouTube Music / YouTube tab instead of opening duplicate tabs.
+- **Listen Along Listener Count & Lock-Screen Metadata (`bridge/ytm_bridge.py`):** Added `Connected · N listening` live count badge and `navigator.mediaSession.metadata` support on the Listen Along page so mobile and desktop listeners get proper track title, artist, and artwork in OS media controls.
+
 ## Date: 2026-12-17 (v1.4.0 - Discord Sidebar Song Title, Clickable Links, RPC Settings, Listen Along Reactions & Up Next, Custom Tunnel)
 
 ### Added & Changed

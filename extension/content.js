@@ -289,6 +289,14 @@
     return list.map((x) => `${x.title || ""}|${x.artist || ""}|${x.duration || ""}`).join(";;");
   }
 
+  function expectedTime(prev) {
+    if (!prev || prev.paused || prev.isLive) return prev ? (prev.currentTime || 0) : 0;
+    const elapsed = Math.max(0, (Date.now() - (prev.timestamp || Date.now())) / 1000);
+    const rate = Number(prev.playbackRate) || 1;
+    const t = (prev.currentTime || 0) + elapsed * rate;
+    return prev.duration > 0 ? Math.min(t, prev.duration) : t;
+  }
+
   function sendUpdate(force = false) {
     const state = getState();
     if (state.type === "AD_PLAYING") {
@@ -306,6 +314,9 @@
       }
       return;
     }
+    const elapsedMs = lastSent ? Math.max(0, Date.now() - (lastSent.timestamp || 0)) : Infinity;
+    const seekDrift = lastSent ? Math.abs(expectedTime(lastSent) - state.currentTime) : Infinity;
+    const heartbeatDue = !state.paused && elapsedMs >= 60000;
     const sig = force || !lastSent || lastSent.type !== "STATE" ||
       lastSent.title !== state.title || lastSent.artist !== state.artist ||
       lastSent.paused !== state.paused ||
@@ -313,7 +324,8 @@
       lastSent.playbackRate !== state.playbackRate ||
       lastSent.explicitBehindLive !== state.explicitBehindLive ||
       queueSig(lastSent.upNext) !== queueSig(state.upNext) ||
-      Math.abs((lastSent.currentTime || 0) - state.currentTime) > 4;
+      (!state.isLive && seekDrift > 3.0) ||
+      heartbeatDue;
     if (sig) {
       lastSent = state;
       try {
@@ -342,8 +354,10 @@
         video.addEventListener("ratechange", h);
         video.addEventListener("timeupdate", () => {
           if (video !== getPrimaryVideo()) return;
-          if (!video.paused && Math.abs((video.currentTime || 0) - (lastSent?.currentTime || 0)) > 4) {
-            sendUpdate(true);
+          if (!video.paused && lastSent && lastSent.type === "STATE" && !lastSent.isLive) {
+            if (Math.abs((video.currentTime || 0) - expectedTime(lastSent)) > 3.0) {
+              sendUpdate(true);
+            }
           }
         });
         video.addEventListener("emptied", () => {

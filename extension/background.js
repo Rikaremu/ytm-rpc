@@ -9,8 +9,35 @@ let rpcStopped = false;
 let bridgeConnected = false;
 let bridgeError = null;
 let bridgeVersion = null;
+let bridgeStatus = {
+  discordConnected: null,
+  tunnelStatus: "off",
+  tunnelUrl: null,
+  tunnelError: null,
+  listenerCount: 0,
+};
 let reconnectDelay = 2000;
 let reconnectTimer = null;
+
+function applyBridgeStatusMsg(msg) {
+  if (!msg || typeof msg !== "object") return;
+  if ("discordConnected" in msg) {
+    bridgeStatus.discordConnected = typeof msg.discordConnected === "boolean" ? msg.discordConnected : null;
+  }
+  if (typeof msg.tunnelStatus === "string") {
+    bridgeStatus.tunnelStatus = msg.tunnelStatus;
+  }
+  if ("tunnelUrl" in msg) {
+    const u = msg.tunnelUrl;
+    bridgeStatus.tunnelUrl = (typeof u === "string" && u.startsWith("https://")) ? u : null;
+  }
+  if ("tunnelError" in msg) {
+    bridgeStatus.tunnelError = typeof msg.tunnelError === "string" ? msg.tunnelError : null;
+  }
+  if (typeof msg.listenerCount === "number" && Number.isFinite(msg.listenerCount)) {
+    bridgeStatus.listenerCount = Math.max(0, Math.floor(msg.listenerCount));
+  }
+}
 
 // Persisted settings
 let settings = {
@@ -102,17 +129,20 @@ function connectNative() {
 
   port.onMessage.addListener((msg) => {
     if (!msg) return;
-    if (msg.type === "READY" || msg.type === "OK" || msg.type === "PONG") {
+    if (msg.type === "READY" || msg.type === "OK" || msg.type === "PONG" || msg.type === "STATUS") {
       bridgeConnected = true;
       bridgeError = null;
       reconnectDelay = 2000;
     }
     if (msg.type === "READY") {
       bridgeVersion = typeof msg.version === "string" ? msg.version : null;
+      applyBridgeStatusMsg(msg);
       syncBridgeSettings();
       if (currentState && !rpcStopped) {
         postToNative({ type: "UPDATE", data: currentState });
       }
+    } else if (msg.type === "STATUS" || msg.type === "PONG") {
+      applyBridgeStatusMsg(msg);
     } else if (msg.type === "ERROR" && msg.message) {
       bridgeError = msg.message;
     }
@@ -123,6 +153,13 @@ function connectNative() {
     bridgeConnected = false;
     bridgeError = (err && err.message) || "Companion app not connected";
     bridgeVersion = null;
+    bridgeStatus = {
+      discordConnected: null,
+      tunnelStatus: "off",
+      tunnelUrl: null,
+      tunnelError: null,
+      listenerCount: 0,
+    };
     port = null;
     scheduleReconnect();
   });
@@ -275,6 +312,7 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       bridgeConnected,
       bridgeError,
       bridgeVersion,
+      bridgeStatus,
     });
     return true;
   }
@@ -395,8 +433,32 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg.type === "POPUP_OPEN_TAB") {
-    if (currentState && isAllowedYouTubeUrl(currentState.songUrl)) {
-      _br.tabs.create({ url: currentState.songUrl });
+    const openFallback = () => {
+      if (currentState && isAllowedYouTubeUrl(currentState.songUrl)) {
+        _br.tabs.create({ url: currentState.songUrl });
+      }
+    };
+    if (activeTabId !== null) {
+      _br.tabs.get(activeTabId, (tab) => {
+        if (_br.runtime.lastError || !tab) {
+          activeTabId = null;
+          openFallback();
+          return;
+        }
+        _br.tabs.update(tab.id, { active: true }, () => {
+          if (_br.runtime.lastError) {
+            openFallback();
+            return;
+          }
+          if (_br.windows && typeof _br.windows.update === "function" && tab.windowId != null) {
+            _br.windows.update(tab.windowId, { focused: true }, () => {
+              if (_br.runtime.lastError) {}
+            });
+          }
+        });
+      });
+    } else {
+      openFallback();
     }
     sendResponse({ ok: true });
     return true;

@@ -242,7 +242,31 @@ var hostBehindLive=0,hostDvrWindow=0,liveEdgeBase=null,liveEdgeTs=0,liveCalibrat
 var pendingBufferSync=false,lastSeekAt=0,activeRate=1,embedFailed=false;
 var videoMode=false,userModeChoice=null,savedVol=100,isMuted=false;
 var authRequired=false,authed=true,wantsJoin=false,sessionPw='';
-var lastReactSent=0,lastQueueSig='';
+var lastReactSent=0,lastQueueSig='',wsConnected=false,listenerCount=0;
+
+function renderConnBadge(){
+  if(!connEl)return;
+  if(!wsConnected)return;
+  connEl.textContent=listenerCount>0?('Connected \u00b7 '+listenerCount+' listening'):'Connected';
+  connEl.className='conn connected';
+}
+
+function updateMediaSession(title,artist,artworkUrl,paused){
+  try{
+    if(!('mediaSession' in navigator)||typeof MediaMetadata==='undefined')return;
+    if(!title){
+      navigator.mediaSession.metadata=null;
+      navigator.mediaSession.playbackState='none';
+      return;
+    }
+    var art=[];
+    if(artworkUrl&&artworkUrl.indexOf('https://')===0){
+      art=[{src:artworkUrl,sizes:'512x512',type:'image/jpeg'}];
+    }
+    navigator.mediaSession.metadata=new MediaMetadata({title:title,artist:artist||'YouTube Music',artwork:art});
+    navigator.mediaSession.playbackState=paused?'paused':'playing';
+  }catch(_){}
+}
 try{var sv=parseInt(localStorage.getItem('ytm_vol'),10);if(!isNaN(sv)&&sv>=0&&sv<=100)savedVol=sv;}catch(_){}
 var SEEK_LEAD_SEC=0.25,SEEK_COOLDOWN_MS=4000,BIG_JUMP_SEC=6.0,BIG_JUMP_COOLDOWN_MS=1000,HARD_SEEK_SEC=2.2,BUFFER_SYNC_MIN_SEC=0.55;
 var LIVE_EDGE_TOL_SEC=15;
@@ -653,6 +677,7 @@ function clearPlaybackForLock(reason){
   var a=qs('#art');a.removeAttribute('src');a.style.display='none';qs('#art-ph').style.display='flex';
   var ol=qs('#open-link');ol.href='https://music.youtube.com';ol.textContent='Open in YouTube Music \u2197';
   renderUpNext([]);
+  updateMediaSession('','',null,true);
   showPasswordLock(reason||'Host changed the password. Please enter the new password to join stream.');
 }
 
@@ -711,6 +736,8 @@ function updateUI(state){
   if(state.artworkUrl&&state.artworkUrl.indexOf('https://')===0){a.src=state.artworkUrl;a.style.display='block';qs('#art-ph').style.display='none';}
   else{a.removeAttribute('src');a.style.display='none';qs('#art-ph').style.display='flex';}
   renderUpNext(state.upNext);
+  if(typeof state.listeners==='number'){listenerCount=state.listeners;renderConnBadge();}
+  updateMediaSession(title,artist,state.artworkUrl,localPaused);
 }
 
 function applyState(state){
@@ -779,9 +806,14 @@ var connEl=qs('#conn'),ws=null;
 function connect(){
   var proto=location.protocol==='https:'?'wss:':'ws:';
   ws=new WebSocket(proto+'//'+location.host+'/ws');
-  ws.onopen=function(){connEl.textContent='Connected';connEl.className='conn connected';};
+  ws.onopen=function(){wsConnected=true;renderConnBadge();};
   ws.onmessage=function(e){
     var state;try{state=JSON.parse(e.data);}catch(_){return;}
+    if(state.type==='LISTENERS'&&typeof state.count==='number'){
+      listenerCount=state.count;
+      renderConnBadge();
+      return;
+    }
     if(state.type==='AUTH_REQUIRED'){
       if(joined&&sessionPw&&ws&&ws.readyState===1){
         try{ws.send(JSON.stringify({type:'AUTH',password:sessionPw}));}catch(_){}
@@ -836,6 +868,7 @@ function connect(){
       setRateSafe(1);
       renderLiveProgress();
       renderUpNext([]);
+      updateMediaSession('','',null,true);
       qs('#song').textContent='Host stopped playing';qs('#artist').textContent='\u2014';
       qs('#join-song').textContent='Waiting for stream\u2026';qs('#join-artist').textContent='';
       qs('#sync').textContent=joined?'Host stopped':'Tap Join Stream to listen';
@@ -846,7 +879,7 @@ function connect(){
     if(state.type==='STATE')applyState(state);
   };
   ws.onerror=function(){};
-  ws.onclose=function(){connEl.textContent='Reconnecting\u2026';connEl.className='conn error';setTimeout(connect,2000);};
+  ws.onclose=function(){wsConnected=false;connEl.textContent='Reconnecting\u2026';connEl.className='conn error';setTimeout(connect,2000);};
 }
 var joinBtn=qs('#join-btn'),modeBtn=qs('#mode-btn'),volBtn=qs('#vol-btn'),volSlider=qs('#vol-slider'),pwInput=qs('#pw-input');
 if(joinBtn)joinBtn.addEventListener('click',joinStream);
@@ -904,11 +937,15 @@ def read_message():
     return json.loads(raw.decode("utf-8"))
 
 
+_stdout_lock = threading.Lock()
+
+
 def send_message(obj):
     data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-    _stdout_bin.write(struct.pack("<I", len(data)))
-    _stdout_bin.write(data)
-    _stdout_bin.flush()
+    with _stdout_lock:
+        _stdout_bin.write(struct.pack("<I", len(data)))
+        _stdout_bin.write(data)
+        _stdout_bin.flush()
 
 # URL and input sanitizers
 
@@ -1186,6 +1223,10 @@ class SyncServer:
             return False, "Incorrect password.", 0
 
     def _schedule_listener_notify(self):
+        count_now = self.listener_count
+        if self._loop and not self._loop.is_closed():
+            payload = json.dumps({"type": "LISTENERS", "count": count_now}, ensure_ascii=False)
+            asyncio.run_coroutine_threadsafe(self._broadcast_async(payload), self._loop)
         cb = self.on_listeners_changed
         if not cb:
             return
@@ -1205,6 +1246,7 @@ class SyncServer:
         if not st or st.get("type") != "STATE":
             return st
         snap = dict(st)
+        snap["listeners"] = self.listener_count
         if snap.get("isLive"):
             snap["currentTime"] = 0
             snap["duration"] = 0
@@ -1506,10 +1548,12 @@ def _drain_pipe(pipe):
 
 def stop_cloudflare_tunnel():
     """Stop any running cloudflared process and clear cached tunnel URL state."""
-    global _cf_process, _tunnel_url
+    global _cf_process, _tunnel_url, _tunnel_status, _tunnel_error
     proc = _cf_process
     _cf_process = None
     _tunnel_url = None
+    _tunnel_status = "off"
+    _tunnel_error = None
     if proc is not None:
         try:
             proc.kill()
@@ -1544,11 +1588,14 @@ def _is_valid_tunnel_url(url: str) -> bool:
 def start_cloudflare_tunnel(port: int) -> str | None:
     """
     Start a Cloudflare Quick Tunnel (no account/token needed).
+    Waits for both the public URL banner and tunnel registration before returning.
     Returns the public https URL or None if cloudflared is unavailable.
     """
-    global _cf_process
+    global _cf_process, _tunnel_error
+    _tunnel_error = None
     cf = _find_cloudflared()
     if not cf or not os.path.exists(cf):
+        _tunnel_error = "cloudflared.exe not found"
         log.warning("cloudflared not found — listen-along tunnel unavailable")
         return None
 
@@ -1571,30 +1618,47 @@ def start_cloudflare_tunnel(port: int) -> str | None:
         _cf_process = proc
 
         url_pat = re.compile(r"https://[a-z0-9\-]+\.trycloudflare\.com")
+        found_url = None
         deadline = time.time() + 40
+        reg_deadline = None
         while time.time() < deadline:
+            if reg_deadline is not None and time.time() >= reg_deadline:
+                break
             line = proc.stdout.readline()
             if not line:
                 break
             if "429" in line or "Too Many Requests" in line:
+                _tunnel_error = "Cloudflare rate-limited (429) — try again in a few minutes"
                 log.warning("Cloudflare Quick Tunnel rate-limited (429) — try again in a few minutes")
                 break
-            m = url_pat.search(line)
-            if m:
-                url = m.group(0)
-                if not _is_valid_tunnel_url(url):
-                    continue
-                log.info(f"Cloudflare tunnel: {url}")
-                save_tunnel_url(url)
-                threading.Thread(
-                    target=_drain_pipe,
-                    args=(proc.stdout,),
-                    daemon=True,
-                ).start()
-                return url
-        log.warning("cloudflared started but URL not found in output")
+            if found_url is None:
+                m = url_pat.search(line)
+                if m:
+                    cand = m.group(0)
+                    if _is_valid_tunnel_url(cand):
+                        found_url = cand
+                        reg_deadline = min(deadline, time.time() + 12)
+                        log.info(f"Cloudflare tunnel URL assigned: {found_url} (waiting for registration...)")
+                        continue
+            elif "Registered tunnel connection" in line:
+                log.info(f"Cloudflare tunnel registered: {found_url}")
+                break
+
+        if found_url and proc.poll() is None:
+            save_tunnel_url(found_url)
+            threading.Thread(
+                target=_drain_pipe,
+                args=(proc.stdout,),
+                daemon=True,
+            ).start()
+            return found_url
+
+        if not _tunnel_error:
+            _tunnel_error = "Could not establish Cloudflare Quick Tunnel"
+        log.warning("cloudflared started but tunnel did not become ready")
         return None
     except Exception as e:
+        _tunnel_error = "Cloudflare tunnel failed to start"
         log.error(f"cloudflared tunnel failed: {e}")
         return None
 
@@ -1604,14 +1668,17 @@ def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
     Start a named Cloudflare Tunnel using a user-supplied token (passed via env var, never argv/logs)
     and return the validated public_url once connected (or alive past startup).
     """
-    global _cf_process
+    global _cf_process, _tunnel_error
+    _tunnel_error = None
     clean_url = _clean_custom_tunnel_url(public_url)
     clean_tok = _clean_tunnel_token(token)
     if not clean_url or not clean_tok:
+        _tunnel_error = "Enter a valid https:// URL and Cloudflare Tunnel token"
         log.warning("Custom Cloudflare tunnel config incomplete (valid https URL and token required)")
         return None
     cf = _find_cloudflared()
     if not cf or not os.path.exists(cf):
+        _tunnel_error = "cloudflared.exe not found"
         log.warning("cloudflared not found — custom tunnel unavailable")
         return None
 
@@ -1639,6 +1706,7 @@ def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
         deadline = time.time() + 20
         while time.time() < deadline:
             if proc.poll() is not None:
+                _tunnel_error = f"Custom tunnel exited early (code {proc.returncode})"
                 log.warning(f"Custom cloudflared exited early (code={proc.returncode})")
                 return None
             line = proc.stdout.readline()
@@ -1653,6 +1721,7 @@ def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
                 ).start()
                 return clean_url
             if "Provided Tunnel token is not valid" in line or "unauthorized" in line.lower():
+                _tunnel_error = "Invalid Cloudflare Tunnel token"
                 log.warning("Custom cloudflared rejected tunnel token")
                 try:
                     proc.kill()
@@ -1668,9 +1737,11 @@ def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
                 daemon=True,
             ).start()
             return clean_url
+        _tunnel_error = "Custom tunnel stopped before connecting"
         log.warning("Custom cloudflared stopped before registering a connection")
         return None
     except Exception as e:
+        _tunnel_error = "Custom tunnel failed to start"
         log.error(f"Custom cloudflared tunnel failed: {e}")
         return None
 
@@ -1717,6 +1788,8 @@ def save_tunnel_url(url: str):
 
 _sync_server: SyncServer | None = None
 _tunnel_url: str | None = None
+_tunnel_status: str = "off"
+_tunnel_error: str | None = None
 _listen_along_enabled: bool = False
 _custom_tunnel_enabled: bool = False
 _custom_tunnel_url: str = ""
@@ -1758,6 +1831,7 @@ class DiscordRPC:
         self._live_cache: dict[str, bool] = {}
         self._live_checking: set[str] = set()
         self._live_cache_lock = threading.Lock()
+        self.on_status_change = None
         self._load_session()
 
     def _compute_live_behind(self, live_key: str, raw_cur: float, explicit_behind: float | None) -> float:
@@ -1902,19 +1976,28 @@ class DiscordRPC:
         with self._lock:
             return self._has_active_presence
 
+    def _set_connected(self, state: bool):
+        prev = self.connected
+        self.connected = state
+        if prev != state and self.on_status_change:
+            try:
+                self.on_status_change()
+            except Exception:
+                pass
+
     def connect(self) -> bool:
         try:
             from pypresence import Presence
             rpc = Presence(self.client_id)
             rpc.connect()
             self.rpc = rpc
-            self.connected = True
+            self._set_connected(True)
             log.info("Connected to Discord RPC")
             return True
         except Exception as e:
             log.warning(f"Discord connect failed: {e}")
             self.rpc = None
-            self.connected = False
+            self._set_connected(False)
             return False
 
     def disconnect(self):
@@ -1924,7 +2007,7 @@ class DiscordRPC:
         except Exception:
             pass
         self.rpc = None
-        self.connected = False
+        self._set_connected(False)
 
     def _ensure(self) -> bool:
         if self.connected and self.rpc:
@@ -1943,7 +2026,7 @@ class DiscordRPC:
             log.info("Discord presence hidden (paused/cleared)")
         except Exception as e:
             log.error(f"Clear failed: {e}")
-            self.connected = False
+            self._set_connected(False)
 
     def update(self, data: dict | None = None, broadcast: bool = True):
         with self._lock:
@@ -2105,7 +2188,7 @@ class DiscordRPC:
 
             except Exception as e:
                 log.error(f"RPC update failed: {e}")
-                self.connected = False
+                self._set_connected(False)
 
     def clear(self):
         with self._lock:
@@ -2184,8 +2267,10 @@ def _parse_verified_udp_packet(raw_bytes: bytes, addr, expected_token: str) -> d
 # Main
 
 def main():
-    global _sync_server, _tunnel_url, _listen_along_enabled, _tunnel_starting
+    global _sync_server, _tunnel_url, _tunnel_status, _tunnel_error, _listen_along_enabled, _tunnel_starting
     _listen_along_enabled = False
+    _tunnel_status = "off"
+    _tunnel_error = None
 
     if not CLIENT_ID or CLIENT_ID == "YOUR_DISCORD_APPLICATION_ID_HERE":
         msg = (
@@ -2209,6 +2294,27 @@ def main():
     rpc = None
     stop_event = threading.Event()
     ipc_token = ""
+    def build_status_payload(msg_type: str = "STATUS") -> dict:
+        if not is_master:
+            return {"type": msg_type, "master": False}
+        return {
+            "type": msg_type,
+            "master": True,
+            "discordConnected": bool(rpc.connected) if rpc else False,
+            "tunnelStatus": _tunnel_status if _listen_along_enabled else "off",
+            "tunnelUrl": _tunnel_url if _listen_along_enabled else None,
+            "tunnelError": _tunnel_error if _listen_along_enabled else None,
+            "listenerCount": _sync_server.listener_count if (_sync_server and _listen_along_enabled) else 0,
+        }
+
+    def push_status():
+        if not is_master:
+            return
+        try:
+            send_message(build_status_payload("STATUS"))
+        except Exception:
+            pass
+
     if is_master:
         log.info(f"Bridge starting as MASTER (client_id={CLIENT_ID})")
         ipc_token = secrets.token_hex(32)
@@ -2216,8 +2322,10 @@ def main():
         _sync_server = SyncServer(SYNC_PORT)
         _sync_server.start()
         rpc = DiscordRPC(CLIENT_ID)
+        rpc.on_status_change = push_status
 
         def _on_listeners_changed(_count):
+            push_status()
             if rpc and rpc.has_active_presence():
                 rpc.update(broadcast=False)
         _sync_server.on_listeners_changed = _on_listeners_changed
@@ -2237,19 +2345,42 @@ def main():
     else:
         log.info("Bridge starting as SLAVE (forwarding to Master)")
 
-    send_message({"type": "READY", "version": "1.4.0", "tunnelUrl": None, "master": is_master})
+    ready_payload = {"type": "READY", "version": "1.4.1", "tunnelUrl": None, "master": is_master}
+    if is_master:
+        ready_payload.update({
+            "discordConnected": None,  # reconnect_loop checks immediately and pushes STATUS
+            "tunnelStatus": "off",
+            "tunnelError": None,
+            "listenerCount": 0,
+        })
+    send_message(ready_payload)
     if is_master and rpc is not None:
-        threading.Thread(target=reconnect_loop, args=(rpc, stop_event), daemon=True, name="Discord-IPC").start()
+        def _initial_discord_check():
+            if not rpc.connected:
+                if rpc.connect():
+                    rpc.update(broadcast=False)
+                else:
+                    push_status()
+            while not stop_event.wait(12):
+                if not rpc.connected:
+                    log.info("Reconnect attempt...")
+                    if rpc.connect():
+                        rpc.update(broadcast=False)
+        threading.Thread(target=_initial_discord_check, daemon=True, name="Discord-IPC").start()
 
     def start_tunnel():
-        global _tunnel_url, _tunnel_starting
+        global _tunnel_url, _tunnel_status, _tunnel_error, _tunnel_starting
         with _tunnel_lock:
             if _tunnel_starting or _tunnel_url or not _listen_along_enabled:
                 return
             _tunnel_starting = True
+            _tunnel_status = "starting"
+            _tunnel_error = None
+        push_status()
         try:
             time.sleep(0.5)
             if not _listen_along_enabled or _sync_server is None:
+                _tunnel_status = "off"
                 return
             actual_port = _sync_server.port
             if _custom_tunnel_enabled:
@@ -2258,9 +2389,13 @@ def main():
             else:
                 existing = load_saved_tunnel_url()
                 if not _listen_along_enabled:
+                    _tunnel_status = "off"
                     return
                 if existing:
                     _tunnel_url = existing
+                    _tunnel_status = "ready"
+                    _tunnel_error = None
+                    push_status()
                     if rpc:
                         rpc.update(broadcast=False)
                     return
@@ -2268,12 +2403,18 @@ def main():
                 url = start_cloudflare_tunnel(actual_port)
             if not _listen_along_enabled:
                 stop_cloudflare_tunnel()
+                push_status()
                 return
             _tunnel_url = url
             if _tunnel_url:
+                _tunnel_status = "ready"
+                _tunnel_error = None
+                push_status()
                 if rpc:
                     rpc.update(broadcast=False)
             else:
+                _tunnel_status = "error"
+                push_status()
                 log.info("Cloudflare tunnel unavailable")
         finally:
             with _tunnel_lock:
@@ -2330,6 +2471,7 @@ def main():
         elif mtype == "TUNNEL_OFF":
             _listen_along_enabled = False
             stop_cloudflare_tunnel()
+            push_status()
             if _sync_server is not None:
                 _sync_server.broadcast({"type": "CLEAR"})
             if rpc:
@@ -2382,7 +2524,10 @@ def main():
             log.info(f"Received msg type={msg.get('type')} from stdin")
 
             if msg.get("type") == "PING":
-                send_message({"type": "PONG", "tunnelUrl": _tunnel_url if (is_master and _listen_along_enabled) else "forwarded"})
+                pong = build_status_payload("PONG")
+                if not is_master:
+                    pong["tunnelUrl"] = "forwarded"
+                send_message(pong)
                 continue
 
             if is_master:

@@ -2,7 +2,7 @@ const _br = (typeof browser !== "undefined" ? browser : chrome);
 "use strict";
 
 const SAFE_ARTWORK_HOSTS = ["ytimg.com", "googleusercontent.com", "ggpht.com", "gstatic.com"];
-const MIN_BRIDGE_VERSION = "1.4.0";
+const MIN_BRIDGE_VERSION = "1.4.1";
 
 function isValidCustomTunnelUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return false;
@@ -95,6 +95,13 @@ function clearRoot() {
 // State
 let snapshot = null, snapshotAt = 0, manuallyClear = false, rafId = null;
 let bridgeConnected = true, bridgeError = null, bridgeVersion = null;
+let bridgeStatus = {
+  discordConnected: null,
+  tunnelStatus: "off",
+  tunnelUrl: null,
+  tunnelError: null,
+  listenerCount: 0,
+};
 let settings = {
   listenAlong: false,
   youtubeEnabled: false,
@@ -192,6 +199,61 @@ function makeUpdateNotice() {
   link.rel = "noopener noreferrer";
   banner.appendChild(link);
   return banner;
+}
+
+function makeListenAlongBar() {
+  if (!bridgeConnected || !settings.listenAlong) return null;
+  const st = bridgeStatus.tunnelStatus || "off";
+  const url = bridgeStatus.tunnelUrl;
+  if (st === "ready" && url && url.startsWith("https://")) {
+    const bar = el("div", "la-bar");
+    const cnt = bridgeStatus.listenerCount || 0;
+    const label = cnt > 0
+      ? `\uD83C\uDFA7 Listen Along \u00b7 ${cnt} listening`
+      : "\uD83C\uDFA7 Listen Along live";
+    const info = el("div", "la-info", label);
+    info.title = url;
+    const actions = el("div", "la-actions");
+    const copyBtn = el("button", "la-btn", "Copy Link");
+    copyBtn.type = "button";
+    copyBtn.addEventListener("click", () => {
+      const done = () => {
+        copyBtn.textContent = "Copied!";
+        copyBtn.classList.add("copied");
+        setTimeout(() => {
+          copyBtn.textContent = "Copy Link";
+          copyBtn.classList.remove("copied");
+        }, 1600);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done).catch(() => {});
+      }
+    });
+    const openLink = el("a", "la-btn", "\u2197");
+    openLink.href = url;
+    openLink.target = "_blank";
+    openLink.rel = "noopener noreferrer";
+    openLink.title = "Open Listen Along page";
+    actions.appendChild(copyBtn);
+    actions.appendChild(openLink);
+    bar.appendChild(info);
+    bar.appendChild(actions);
+    return bar;
+  }
+  if (st === "starting") {
+    const bar = el("div", "la-bar starting");
+    bar.appendChild(el("div", "la-info", "\u23F3 Starting Listen Along tunnel\u2026"));
+    return bar;
+  }
+  if (st === "error") {
+    const bar = el("div", "la-bar error");
+    const msg = bridgeStatus.tunnelError || "Listen Along tunnel unavailable";
+    const info = el("div", "la-info", "\u26A0\uFE0F " + msg);
+    info.title = msg;
+    bar.appendChild(info);
+    return bar;
+  }
+  return null;
 }
 
 // Settings panel
@@ -505,12 +567,20 @@ function renderEmpty(cleared) {
     footerTxt.textContent = "Bridge disconnected";
     root.appendChild(makeBridgeNotice(false));
   } else {
-    dot.className         = "dot off";
-    hdrSub.textContent    = "Not playing";
-    footerTxt.textContent = "Idle";
+    if (bridgeStatus.discordConnected === false) {
+      dot.className         = "dot warn";
+      hdrSub.textContent    = "Discord not running";
+      footerTxt.textContent = "Waiting for Discord";
+    } else {
+      dot.className         = "dot off";
+      hdrSub.textContent    = "Not playing";
+      footerTxt.textContent = "Idle";
+    }
     if (bridgeVersion && isVersionOlder(bridgeVersion, MIN_BRIDGE_VERSION)) {
       root.appendChild(makeUpdateNotice());
     }
+    const laBar = makeListenAlongBar();
+    if (laBar) root.appendChild(laBar);
     const wrap = el("div", "empty");
     wrap.appendChild(el("div", "empty-icon", "\uD83C\uDFB5"));
     wrap.appendChild(el("div", null, "No song playing"));
@@ -564,6 +634,10 @@ function renderPlayer(state, cleared) {
     dot.className         = "dot warn";
     hdrSub.textContent    = state.paused ? "Paused (No bridge)" : "Playing (No bridge)";
     footerTxt.textContent = "Bridge disconnected";
+  } else if (bridgeStatus.discordConnected === false) {
+    dot.className         = "dot warn";
+    hdrSub.textContent    = "Discord not running";
+    footerTxt.textContent = "Waiting for Discord";
   } else {
     dot.className         = state.paused ? "dot" : "dot on";
     hdrSub.textContent    = state.paused ? "Paused" : "Listening";
@@ -576,6 +650,8 @@ function renderPlayer(state, cleared) {
   } else if (bridgeVersion && isVersionOlder(bridgeVersion, MIN_BRIDGE_VERSION)) {
     root.appendChild(makeUpdateNotice());
   }
+  const laBar = makeListenAlongBar();
+  if (laBar) root.appendChild(laBar);
 
   // Art
   const artWrap = el("div", "art-wrap");
@@ -715,7 +791,9 @@ function poll() {
       const prevBridge = bridgeConnected;
       const prevBridgeVer = bridgeVersion;
       const prevMc = manuallyClear;
+      const prevStatusSig = JSON.stringify(bridgeStatus);
       if (resp.settings) settings = Object.assign(settings, resp.settings);
+      if (resp.bridgeStatus) bridgeStatus = Object.assign(bridgeStatus, resp.bridgeStatus);
       bridgeConnected = Boolean(resp.bridgeConnected);
       bridgeError = resp.bridgeError || null;
       bridgeVersion = typeof resp.bridgeVersion === "string" ? resp.bridgeVersion : null;
@@ -726,7 +804,10 @@ function poll() {
         for (const id of fastPollTimers) clearTimeout(id);
         fastPollTimers = [];
       }
-      const bridgeChanged = prevBridge !== bridgeConnected || prevBridgeVer !== bridgeVersion || prevMc !== mc;
+      const bridgeChanged = prevBridge !== bridgeConnected ||
+        prevBridgeVer !== bridgeVersion ||
+        prevMc !== mc ||
+        prevStatusSig !== JSON.stringify(bridgeStatus);
 
       if (state && state.type === "STATE") {
         const changed = bridgeChanged || !snapshot ||
