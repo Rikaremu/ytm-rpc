@@ -304,6 +304,8 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!port && !bridgeConnected) {
       reconnectDelay = 2000;
       connectNative();
+    } else if (port && bridgeConnected) {
+      postToNative({ type: "PING" });
     }
     sendResponse({
       state: currentState || null,

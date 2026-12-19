@@ -2223,6 +2223,7 @@ _ALLOWED_UDP_MSG_TYPES = {
     "SET_PASSWORD",
     "SET_RPC_SETTINGS",
     "SET_TUNNEL_CONFIG",
+    "GET_STATUS",
 }
 
 
@@ -2338,12 +2339,42 @@ def main():
                     if msg is None:
                         log.warning(f"Ignored unauthenticated/invalid UDP packet from {addr}")
                         continue
+                    if msg.get("type") == "GET_STATUS":
+                        reply = json.dumps(build_status_payload("STATUS"), ensure_ascii=False).encode("utf-8")
+                        try:
+                            udp_sock.sendto(reply, addr)
+                        except Exception:
+                            pass
+                        continue
                     handle_msg(msg)
                 except Exception as e:
                     log.error(f"UDP error: {e}")
         threading.Thread(target=udp_listener, daemon=True, name="UDP-Slave-Listener").start()
     else:
         log.info("Bridge starting as SLAVE (forwarding to Master)")
+
+    def query_master_status(msg_type: str = "STATUS") -> dict:
+        fallback = {"type": msg_type, "master": False}
+        try:
+            tok = _read_ipc_token()
+            if not tok:
+                return fallback
+            envelope = {"token": tok, "msg": {"type": "GET_STATUS"}}
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.settimeout(0.6)
+            try:
+                s.sendto(json.dumps(envelope).encode("utf-8"), ("127.0.0.1", SYNC_PORT))
+                raw_reply, _ = s.recvfrom(8192)
+                st = json.loads(raw_reply.decode("utf-8"))
+                if isinstance(st, dict):
+                    st["type"] = msg_type
+                    st["master"] = False
+                    return st
+            finally:
+                s.close()
+        except Exception as e:
+            log.debug(f"Could not query master status: {e}")
+        return fallback
 
     ready_payload = {"type": "READY", "version": "1.4.1", "tunnelUrl": None, "master": is_master}
     if is_master:
@@ -2353,6 +2384,11 @@ def main():
             "tunnelError": None,
             "listenerCount": 0,
         })
+    else:
+        st = query_master_status("READY")
+        for k in ("discordConnected", "tunnelStatus", "tunnelUrl", "tunnelError", "listenerCount"):
+            if k in st:
+                ready_payload[k] = st[k]
     send_message(ready_payload)
     if is_master and rpc is not None:
         def _initial_discord_check():
@@ -2524,9 +2560,7 @@ def main():
             log.info(f"Received msg type={msg.get('type')} from stdin")
 
             if msg.get("type") == "PING":
-                pong = build_status_payload("PONG")
-                if not is_master:
-                    pong["tunnelUrl"] = "forwarded"
+                pong = build_status_payload("PONG") if is_master else query_master_status("PONG")
                 send_message(pong)
                 continue
 

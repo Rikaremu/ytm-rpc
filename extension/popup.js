@@ -202,8 +202,9 @@ function makeUpdateNotice() {
 }
 
 function makeListenAlongBar() {
-  if (!bridgeConnected || !settings.listenAlong) return null;
+  if (!bridgeConnected) return null;
   const st = bridgeStatus.tunnelStatus || "off";
+  if (!settings.listenAlong && st === "off") return null;
   const url = bridgeStatus.tunnelUrl;
   if (st === "ready" && url && url.startsWith("https://")) {
     const bar = el("div", "la-bar");
@@ -829,4 +830,5 @@ function poll() {
 }
 
 poll();
+setTimeout(poll, 350);
 setInterval(poll, 3000);
