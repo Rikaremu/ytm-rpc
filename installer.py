@@ -316,102 +316,190 @@ def sync_chrome_host_manifest(log=None):
     return True
 
 
+def _cleanup_old_backups(target_dir):
+    """Best-effort cleanup of leftover *.old.* rename-aside files/folders from prior locked updates."""
+    if not os.path.isdir(target_dir):
+        return
+    try:
+        for entry in os.listdir(target_dir):
+            if ".old." not in entry:
+                continue
+            p = os.path.join(target_dir, entry)
+            try:
+                if os.path.isdir(p) and not os.path.islink(p):
+                    shutil.rmtree(p)
+                else:
+                    os.remove(p)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _pause_host_manifests():
+    """Temporarily rename host manifests so open browsers cannot auto-respawn ytm_bridge.exe
+    while files in INSTALL_DIR are being replaced."""
+    paused = []
+    for mpath in HOST_MANIFEST_FILES:
+        if os.path.isfile(mpath):
+            tmp = mpath + ".updating"
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                os.replace(mpath, tmp)
+                paused.append((mpath, tmp))
+            except OSError:
+                pass
+    return paused
+
+
+def _restore_host_manifests(paused, keep_backups=False):
+    for orig, tmp in paused:
+        if not os.path.exists(tmp):
+            continue
+        try:
+            if keep_backups and not os.path.exists(orig):
+                os.replace(tmp, orig)
+            else:
+                os.remove(tmp)
+        except OSError:
+            pass
+
+
+def _copy_file_with_retry(src, dst, log):
+    import time
+    for attempt in range(4):
+        try:
+            shutil.copy2(src, dst)
+            return
+        except OSError:
+            if attempt == 1:
+                kill_bridge(log)
+            if attempt < 3:
+                log(f"Waiting for file locks before replacing {os.path.basename(dst)}...")
+                time.sleep(0.6)
+    # Windows NTFS allows renaming a locked/in-use executable aside so the fresh copy can take its place
+    if os.path.exists(dst):
+        aside = f"{dst}.old.{os.getpid()}.{int(time.time())}"
+        log(f"Renaming locked {os.path.basename(dst)} aside to complete update...")
+        os.replace(dst, aside)
+    shutil.copy2(src, dst)
+
+
 def _replace_dir_with_retry(src_dir, dst_dir, log):
     import time
     if os.path.exists(dst_dir):
+        removed = False
         for attempt in range(4):
             try:
                 shutil.rmtree(dst_dir)
+                removed = True
                 break
             except OSError:
-                if attempt == 3:
-                    raise
-                log(f"Waiting for file locks before replacing {os.path.basename(dst_dir)}...")
-                time.sleep(1.0)
+                if attempt == 1:
+                    kill_bridge(log)
+                if attempt < 3:
+                    log(f"Waiting for file locks before replacing {os.path.basename(dst_dir)}...")
+                    time.sleep(0.6)
+        if not removed and os.path.exists(dst_dir):
+            aside = f"{dst_dir}.old.{os.getpid()}.{int(time.time())}"
+            log(f"Renaming locked {os.path.basename(dst_dir)} aside to complete update...")
+            os.replace(dst_dir, aside)
     shutil.copytree(src_dir, dst_dir)
 
 
 def do_install(log):
     log("=== Starting Installation / Repair ===")
-    kill_bridge(log)
-    log("Creating install directory...")
-    os.makedirs(INSTALL_DIR, exist_ok=True)
-    bridge_dir = find_asset("bridge_dist")
-    if bridge_dir and os.path.isdir(bridge_dir):
-        bridge_exe = os.path.join(bridge_dir, "ytm_bridge.exe")
-        if not os.path.isfile(bridge_exe):
-            raise FileNotFoundError("ytm_bridge.exe not found inside bridge_dist.")
-        shutil.copy2(bridge_exe, os.path.join(INSTALL_DIR, "ytm_bridge.exe"))
-        internal_src = os.path.join(bridge_dir, "_internal")
-        if os.path.isdir(internal_src):
-            _replace_dir_with_retry(internal_src, os.path.join(INSTALL_DIR, "_internal"), log)
-        log("Installed ytm_bridge.exe and runtime files")
-    else:
-        bridge_src = find_asset("ytm_bridge.exe")
-        if not bridge_src: raise FileNotFoundError("ytm_bridge.exe not found in bundle.")
-        shutil.copy2(bridge_src, os.path.join(INSTALL_DIR, "ytm_bridge.exe"))
-        log("Copied ytm_bridge.exe")
-    cf_src = find_asset("cloudflared.exe")
-    if cf_src:
-        shutil.copy2(cf_src, os.path.join(INSTALL_DIR, "cloudflared.exe"))
-        log("Copied cloudflared.exe (listen-along support)")
-    notices_src = find_asset("THIRD_PARTY_LICENSES.txt")
-    if notices_src:
-        shutil.copy2(notices_src, os.path.join(INSTALL_DIR, "THIRD_PARTY_LICENSES.txt"))
-        log("Copied THIRD_PARTY_LICENSES.txt")
-    ext_src_ff = find_asset("ytm-rpc-extension-ff.zip")
-    ext_src_chrome = find_asset("ytm-rpc-extension-chrome.zip")
-    if ext_src_ff and os.path.exists(ext_src_ff):
-        shutil.copy2(ext_src_ff, os.path.join(INSTALL_DIR, EXT_XPI_NAME))
-    if ext_src_chrome and os.path.exists(ext_src_chrome):
-        chrome_dir = os.path.join(INSTALL_DIR, "chrome-extension")
-        os.makedirs(chrome_dir, exist_ok=True)
-        _safe_extract_zip(ext_src_chrome, chrome_dir)
-        log("Extracted Chromium extension to " + chrome_dir)
-    config_path = os.path.join(INSTALL_DIR, "config.json")
-    if not os.path.exists(config_path):
-        cfg = {"client_id": "1549427679470817280", "sync_port": 28452}
-        with open(config_path, "w", encoding="utf-8") as f: json.dump(cfg, f, indent=2)
-        log(f"Generated default config.json at {config_path}")
-    else: log("Kept existing config.json")
-    os.makedirs(HOST_DIR, exist_ok=True)
-    manifest_ff = {
-        "name": HOST_NAME,
-        "description": "YouTube Music Discord RPC",
-        "path": os.path.join(INSTALL_DIR, "ytm_bridge.exe"),
-        "type": "stdio",
-        "allowed_extensions": [EXT_ID]
-    }
-    with open(FF_MANIFEST_PATH, "w", encoding="utf-8") as f:
-        json.dump(manifest_ff, f, indent=2)
-    log(f"Generated Firefox manifest: {FF_MANIFEST_PATH}")
-    sync_chrome_host_manifest(log)
-    for reg_key in NATIVE_HOST_REG_KEYS:
-        target_manifest = FF_MANIFEST_PATH if reg_key == REGISTRY_KEY else CHROME_MANIFEST_PATH
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, reg_key) as k:
-            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, target_manifest)
-    log("Registered native host keys in Windows Registry (HKCU).")
-    with open(VERSION_FILE, "w", encoding="utf-8") as f:
-        f.write(APP_VERSION + "\n")
-    log(f"Recorded installed version: v{APP_VERSION}")
-    log("Done!")
+    paused_manifests = _pause_host_manifests()
+    install_succeeded = False
+    try:
+        kill_bridge(log)
+        log("Creating install directory...")
+        os.makedirs(INSTALL_DIR, exist_ok=True)
+        _cleanup_old_backups(INSTALL_DIR)
+        bridge_dir = find_asset("bridge_dist")
+        if bridge_dir and os.path.isdir(bridge_dir):
+            bridge_exe = os.path.join(bridge_dir, "ytm_bridge.exe")
+            if not os.path.isfile(bridge_exe):
+                raise FileNotFoundError("ytm_bridge.exe not found inside bridge_dist.")
+            _copy_file_with_retry(bridge_exe, os.path.join(INSTALL_DIR, "ytm_bridge.exe"), log)
+            internal_src = os.path.join(bridge_dir, "_internal")
+            if os.path.isdir(internal_src):
+                _replace_dir_with_retry(internal_src, os.path.join(INSTALL_DIR, "_internal"), log)
+            log("Installed ytm_bridge.exe and runtime files")
+        else:
+            bridge_src = find_asset("ytm_bridge.exe")
+            if not bridge_src: raise FileNotFoundError("ytm_bridge.exe not found in bundle.")
+            _copy_file_with_retry(bridge_src, os.path.join(INSTALL_DIR, "ytm_bridge.exe"), log)
+            log("Copied ytm_bridge.exe")
+        cf_src = find_asset("cloudflared.exe")
+        if cf_src:
+            _copy_file_with_retry(cf_src, os.path.join(INSTALL_DIR, "cloudflared.exe"), log)
+            log("Copied cloudflared.exe (listen-along support)")
+        notices_src = find_asset("THIRD_PARTY_LICENSES.txt")
+        if notices_src:
+            shutil.copy2(notices_src, os.path.join(INSTALL_DIR, "THIRD_PARTY_LICENSES.txt"))
+            log("Copied THIRD_PARTY_LICENSES.txt")
+        ext_src_ff = find_asset("ytm-rpc-extension-ff.zip")
+        ext_src_chrome = find_asset("ytm-rpc-extension-chrome.zip")
+        if ext_src_ff and os.path.exists(ext_src_ff):
+            shutil.copy2(ext_src_ff, os.path.join(INSTALL_DIR, EXT_XPI_NAME))
+        if ext_src_chrome and os.path.exists(ext_src_chrome):
+            chrome_dir = os.path.join(INSTALL_DIR, "chrome-extension")
+            os.makedirs(chrome_dir, exist_ok=True)
+            _safe_extract_zip(ext_src_chrome, chrome_dir)
+            log("Extracted Chromium extension to " + chrome_dir)
+        config_path = os.path.join(INSTALL_DIR, "config.json")
+        if not os.path.exists(config_path):
+            cfg = {"client_id": "1549427679470817280", "sync_port": 28452}
+            with open(config_path, "w", encoding="utf-8") as f: json.dump(cfg, f, indent=2)
+            log(f"Generated default config.json at {config_path}")
+        else: log("Kept existing config.json")
+        os.makedirs(HOST_DIR, exist_ok=True)
+        manifest_ff = {
+            "name": HOST_NAME,
+            "description": "YouTube Music Discord RPC",
+            "path": os.path.join(INSTALL_DIR, "ytm_bridge.exe"),
+            "type": "stdio",
+            "allowed_extensions": [EXT_ID]
+        }
+        with open(FF_MANIFEST_PATH, "w", encoding="utf-8") as f:
+            json.dump(manifest_ff, f, indent=2)
+        log(f"Generated Firefox manifest: {FF_MANIFEST_PATH}")
+        sync_chrome_host_manifest(log)
+        for reg_key in NATIVE_HOST_REG_KEYS:
+            target_manifest = FF_MANIFEST_PATH if reg_key == REGISTRY_KEY else CHROME_MANIFEST_PATH
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, reg_key) as k:
+                winreg.SetValueEx(k, "", 0, winreg.REG_SZ, target_manifest)
+        log("Registered native host keys in Windows Registry (HKCU).")
+        with open(VERSION_FILE, "w", encoding="utf-8") as f:
+            f.write(APP_VERSION + "\n")
+        log(f"Recorded installed version: v{APP_VERSION}")
+        install_succeeded = True
+        log("Done!")
+    finally:
+        _restore_host_manifests(paused_manifests, keep_backups=not install_succeeded)
 
-def _kill_processes_in_dir(exe_name, target_dir, log):
+def _kill_processes_in_dir(exe_names, target_dir, log):
     import subprocess
     CREATE_NO_WINDOW = 0x08000000
+    if isinstance(exe_names, str):
+        exe_names = [exe_names]
     norm_dir = os.path.normpath(target_dir).rstrip("\\/") + os.sep
     ps_script = (
         "$dir = $env:YTM_KILL_DIR; "
-        "$name = $env:YTM_KILL_NAME; "
+        "$names = $env:YTM_KILL_NAMES.Split(','); "
         "$killed = 0; "
-        "Get-CimInstance Win32_Process -Filter (\"Name='\" + $name + \"'\") -ErrorAction SilentlyContinue | "
-        "Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) } | "
-        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $killed++ }; "
+        "foreach ($n in $names) { "
+        "  Get-CimInstance Win32_Process -Filter (\"Name='\" + $n + \"'\") -ErrorAction SilentlyContinue | "
+        "  Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) } | "
+        "  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $killed++ } "
+        "}; "
         "Write-Output $killed"
     )
     env = dict(os.environ)
     env["YTM_KILL_DIR"] = norm_dir
-    env["YTM_KILL_NAME"] = exe_name
+    env["YTM_KILL_NAMES"] = ",".join(exe_names)
     try:
         res = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
@@ -419,13 +507,14 @@ def _kill_processes_in_dir(exe_name, target_dir, log):
         )
         lines = [ln.strip() for ln in (res.stdout or "").splitlines() if ln.strip()]
         cnt = int(lines[-1]) if lines else 0
+        label = " / ".join(exe_names)
         if cnt > 0:
-            log(f"-> Terminated {cnt} {exe_name} process(es) inside {target_dir}.")
+            log(f"-> Terminated {cnt} {label} process(es) inside {target_dir}.")
         else:
-            log(f"-> No active {exe_name} found inside {target_dir}.")
+            log(f"-> No active {label} found inside {target_dir}.")
         return cnt, res.returncode == 0
     except Exception as e:
-        log(f"-> Scoped lookup for {exe_name} failed ({e}).")
+        log(f"-> Scoped lookup failed ({e}).")
         return 0, False
 
 
@@ -435,25 +524,34 @@ def kill_bridge(log):
     CREATE_NO_WINDOW = 0x08000000
 
     log("Checking for running bridge processes...")
-    _, ok_bridge = _kill_processes_in_dir("ytm_bridge.exe", INSTALL_DIR, log)
-    if not ok_bridge:
+    # Strictly terminate only ytm_bridge.exe and cloudflared.exe inside INSTALL_DIR
+    _, ok = _kill_processes_in_dir(["ytm_bridge.exe", "cloudflared.exe"], INSTALL_DIR, log)
+    if not ok:
         res1 = subprocess.run(["taskkill", "/F", "/T", "/IM", "ytm_bridge.exe"], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
         if res1.returncode == 0:
             log("-> Terminated ytm_bridge.exe process tree successfully.")
         else:
             log(f"-> No active ytm_bridge.exe found (Code {res1.returncode}).")
-
-    # Strictly terminate only cloudflared.exe inside INSTALL_DIR so unrelated user tunnels are never touched
-    _kill_processes_in_dir("cloudflared.exe", INSTALL_DIR, log)
-    time.sleep(1.2)
+    time.sleep(0.5)
 
 def do_uninstall(log):
     import time
-    # Kill bridge first so its files aren't locked
-    kill_bridge(log)
-
     errors = []
     access_denied = False
+
+    # Remove host manifests FIRST so open browsers cannot auto-respawn ytm_bridge.exe while deleting files
+    for manifest_file in HOST_MANIFEST_FILES:
+        for cand in (manifest_file, manifest_file + ".updating"):
+            if os.path.exists(cand):
+                try:
+                    os.remove(cand)
+                    log(f"Deleted manifest file: {cand}")
+                except Exception as e:
+                    errors.append(str(e))
+                    log(f"WARNING: {e}")
+
+    # Kill bridge after manifests are removed so its files aren't locked or respawned
+    kill_bridge(log)
 
     if os.path.exists(INSTALL_DIR):
         for _retry in range(4):
@@ -474,15 +572,6 @@ def do_uninstall(log):
                 if _retry == 3:
                     errors.append(str(e))
                     log(f"WARNING: {e}")
-
-    for manifest_file in HOST_MANIFEST_FILES:
-        if os.path.exists(manifest_file):
-            try:
-                os.remove(manifest_file)
-                log(f"Deleted manifest file: {manifest_file}")
-            except Exception as e:
-                errors.append(str(e))
-                log(f"WARNING: {e}")
 
     for reg_key in NATIVE_HOST_REG_KEYS:
         try:
