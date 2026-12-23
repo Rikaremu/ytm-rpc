@@ -50,6 +50,8 @@ let settings = {
   showLyricsButton: false,
   statusDisplayType: "details",
   cleanTitles: false,
+  youtubeUseApp: true,
+  youtubeActivityType: "watching",
   showHostReactions: true,
   hostName: "",
   customTunnelEnabled: false,
@@ -65,6 +67,8 @@ function syncBridgeSettings() {
     showLyricsButton: Boolean(settings.showLyricsButton),
     statusDisplayType: settings.statusDisplayType || "details",
     cleanTitles: Boolean(settings.cleanTitles),
+    youtubeUseApp: settings.youtubeUseApp !== false,
+    youtubeActivityType: settings.youtubeActivityType === "listening" ? "listening" : "watching",
   });
   postToNative({
     type: "SET_PASSWORD",
@@ -404,9 +408,13 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if ("showPaused" in msg) settings.showPaused = Boolean(msg.showPaused);
     if ("showLyricsButton" in msg) settings.showLyricsButton = Boolean(msg.showLyricsButton);
     if ("cleanTitles" in msg) settings.cleanTitles = Boolean(msg.cleanTitles);
+    if ("youtubeUseApp" in msg) settings.youtubeUseApp = Boolean(msg.youtubeUseApp);
     if ("statusDisplayType" in msg) {
       const sd = String(msg.statusDisplayType || "details");
       settings.statusDisplayType = (sd === "state" || sd === "name") ? sd : "details";
+    }
+    if ("youtubeActivityType" in msg) {
+      settings.youtubeActivityType = msg.youtubeActivityType === "listening" ? "listening" : "watching";
     }
     saveSettings();
     postToNative({
@@ -416,6 +424,8 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       showLyricsButton: Boolean(settings.showLyricsButton),
       statusDisplayType: settings.statusDisplayType || "details",
       cleanTitles: Boolean(settings.cleanTitles),
+      youtubeUseApp: settings.youtubeUseApp !== false,
+      youtubeActivityType: settings.youtubeActivityType === "listening" ? "listening" : "watching",
     });
     sendResponse({ ok: true });
     return true;

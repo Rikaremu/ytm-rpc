@@ -452,7 +452,11 @@ def do_install(log):
             log("Extracted Chromium extension to " + chrome_dir)
         config_path = os.path.join(INSTALL_DIR, "config.json")
         if not os.path.exists(config_path):
-            cfg = {"client_id": "1549427679470817280", "sync_port": 28452}
+            cfg = {
+                "client_id": "1549427679470817280",
+                "youtube_client_id": "1585392184134340731",
+                "sync_port": 28452,
+            }
             with open(config_path, "w", encoding="utf-8") as f: json.dump(cfg, f, indent=2)
             log(f"Generated default config.json at {config_path}")
         else: log("Kept existing config.json")

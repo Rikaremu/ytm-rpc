@@ -143,6 +143,8 @@ let settings = {
   showLyricsButton: false,
   statusDisplayType: "details",
   cleanTitles: false,
+  youtubeUseApp: true,
+  youtubeActivityType: "watching",
   showHostReactions: true,
   hostName: "",
   customTunnelEnabled: false,
@@ -341,6 +343,8 @@ function sendRpcSettings() {
     showLyricsButton: Boolean(settings.showLyricsButton),
     statusDisplayType: settings.statusDisplayType || "details",
     cleanTitles: Boolean(settings.cleanTitles),
+    youtubeUseApp: settings.youtubeUseApp !== false,
+    youtubeActivityType: settings.youtubeActivityType === "listening" ? "listening" : "watching",
   });
 }
 
@@ -687,13 +691,51 @@ function renderSettings() {
   panel.appendChild(el("div", "setting-section", "General"));
   panel.appendChild(makeToggleRow(
     "YouTube.com Support",
-    "Show 'Watching' status on regular YouTube videos",
+    "Enable Rich Presence on regular YouTube videos",
     Boolean(settings.youtubeEnabled),
     (v) => {
       settings.youtubeEnabled = v;
       _br.runtime.sendMessage({ type: "POPUP_SET_YOUTUBE", value: v });
+      renderSettings();
     }
   ));
+  if (settings.youtubeEnabled) {
+    const ytAppSec = el("div", "pw-settings");
+    const ytAppTop = el("div", "pw-toggle-row");
+    const ytAppLbl = el("div");
+    ytAppLbl.appendChild(el("div", "setting-name", "Show as \"YouTube\""));
+    ytAppLbl.appendChild(el("div", "setting-desc", "Display YouTube instead of YouTube Music"));
+    const ytAppTog = el("label", "toggle");
+    const ytAppCb = document.createElement("input");
+    ytAppCb.type = "checkbox";
+    ytAppCb.checked = settings.youtubeUseApp !== false;
+    ytAppCb.addEventListener("change", () => {
+      settings.youtubeUseApp = ytAppCb.checked;
+      sendRpcSettings();
+    });
+    ytAppTog.appendChild(ytAppCb);
+    ytAppTog.appendChild(el("span", "slider"));
+    ytAppTop.appendChild(ytAppLbl);
+    ytAppTop.appendChild(ytAppTog);
+    ytAppSec.appendChild(ytAppTop);
+    panel.appendChild(ytAppSec);
+
+    const ytActSec = el("div", "pw-settings");
+    const ytActRow = makeSegmentedRow(
+      "Activity Type",
+      "Status verb for YouTube videos",
+      settings.youtubeActivityType === "listening" ? "listening" : "watching",
+      [
+        { value: "watching",  label: "Watching" },
+        { value: "listening", label: "Listening" },
+      ],
+      (v) => { settings.youtubeActivityType = v; sendRpcSettings(); }
+    );
+    ytActRow.style.padding = "0";
+    ytActRow.style.borderBottom = "none";
+    ytActSec.appendChild(ytActRow);
+    panel.appendChild(ytActSec);
+  }
   panel.appendChild(el(
     "div",
     "setting-hint",

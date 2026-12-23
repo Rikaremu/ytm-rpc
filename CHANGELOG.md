@@ -4,7 +4,7 @@
 ### Added
 - **Sidebar Display Choice (`Song` / `Artist` / `App`):** Choose what Discord's member list shows next to `"Listening to"` (`StatusDisplayType.DETAILS`, `STATE`, or `NAME`).
 - **Album Name on Discord (`large_text`):** Automatically extracts album metadata from YouTube Music's MediaSession and displays it on the Discord card / artwork tooltip.
-- **Watching Status for YouTube.com:** Regular `youtube.com` videos now display as `Watching` (`ActivityType.WATCHING`) while YouTube Music stays `Listening` (`ActivityType.LISTENING`).
+- **Dedicated YouTube Discord App & Activity Options:** Under **YouTube.com Support**, optionally display regular YouTube videos as **YouTube** (dedicated Discord App) instead of **YouTube Music**, and choose between **Watching** (`ActivityType.WATCHING`) or **Listening** (`ActivityType.LISTENING`).
 - **Clean Track Titles Toggle (opt-in):** Conservatively strips trailing `(Official Video)`, `[Official Audio]`, `(Lyrics)`, `(Visualizer)`, `(HD)`, `(4K)` tags on Discord while preserving Remix/Live/Acoustic/Feat./Cover tags.
 - **Host On-Screen Reaction Toasts (toggleable):** When Listen Along is active, friends' emoji reactions float subtly in the corner of the host's YouTube Music tab via an isolated Shadow DOM overlay (can be toggled off anytime in Listen Along settings; also relayed to Slave browsers).
 - **Listen Along Page Polish:**

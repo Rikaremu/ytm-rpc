@@ -78,6 +78,8 @@ def load_config():
 
 cfg                 = load_config()
 CLIENT_ID           = str(cfg.get("client_id", "")).strip()
+DEFAULT_YT_CLIENT_ID = "1585392184134340731"
+YOUTUBE_CLIENT_ID   = str(cfg.get("youtube_client_id", DEFAULT_YT_CLIENT_ID)).strip()
 SYNC_PORT           = int(cfg.get("sync_port", 28452))
 TUNNEL_URL_FILE     = os.path.join(_dir, "tunnel_url.txt")
 SESSION_FILE        = os.path.join(_dir, "session.json")
@@ -2060,12 +2062,15 @@ _custom_tunnel_url: str = ""
 _custom_tunnel_token: str = ""
 _host_name: str = ""
 _ALLOWED_STATUS_DISPLAY = ("details", "state", "name")
+_ALLOWED_YT_ACTIVITY = ("watching", "listening")
 _rpc_settings: dict = {
     "showSessionTimer": True,
     "showPaused": False,
     "showLyricsButton": False,
     "statusDisplayType": "details",
     "cleanTitles": False,
+    "youtubeUseApp": True,
+    "youtubeActivityType": "watching",
 }
 
 
@@ -2080,8 +2085,12 @@ def _format_listened(sec: float) -> str:
 
 
 class DiscordRPC:
-    def __init__(self, client_id: str):
+    def __init__(self, client_id: str, youtube_client_id: str | None = None):
         self.client_id = client_id
+        self.youtube_client_id = (
+            YOUTUBE_CLIENT_ID if youtube_client_id is None else str(youtube_client_id).strip()
+        )
+        self.active_client_id = client_id
         self.rpc = None
         self.connected = False
         self._lock = threading.Lock()
@@ -2269,17 +2278,19 @@ class DiscordRPC:
             except Exception:
                 pass
 
-    def connect(self) -> bool:
+    def connect(self, client_id: str | None = None) -> bool:
+        target_id = str(client_id or self.active_client_id or self.client_id).strip()
         try:
             from pypresence import Presence
-            rpc = Presence(self.client_id)
+            rpc = Presence(target_id)
             rpc.connect()
             self.rpc = rpc
+            self.active_client_id = target_id
             self._set_connected(True)
-            log.info("Connected to Discord RPC")
+            log.info(f"Connected to Discord RPC (client_id={target_id})")
             return True
         except Exception as e:
-            log.warning(f"Discord connect failed: {e}")
+            log.warning(f"Discord connect failed (client_id={target_id}): {e}")
             self.rpc = None
             self._set_connected(False)
             return False
@@ -2293,10 +2304,24 @@ class DiscordRPC:
         self.rpc = None
         self._set_connected(False)
 
-    def _ensure(self) -> bool:
-        if self.connected and self.rpc:
+    def _ensure(self, target_client_id: str | None = None) -> bool:
+        want = str(target_client_id or self.active_client_id or self.client_id).strip()
+        if self.connected and self.rpc and self.active_client_id == want:
             return True
-        return self.connect()
+        if self.rpc is not None and self.active_client_id != want:
+            try:
+                if self._has_active_presence:
+                    self.rpc.clear()
+            except Exception:
+                pass
+            try:
+                self.rpc.close()
+            except Exception:
+                pass
+            self.rpc = None
+            self._has_active_presence = False
+            log.info(f"Switching Discord RPC app: {self.active_client_id} -> {want}")
+        return self.connect(want)
 
     def _clear_discord_only(self):
         was_active = self._has_active_presence
@@ -2417,7 +2442,14 @@ class DiscordRPC:
                     self._clear_discord_only()
                     return
 
-            if not self._ensure():
+            use_yt_app = (
+                source == "youtube"
+                and bool(self.youtube_client_id)
+                and _rpc_settings.get("youtubeUseApp", True)
+            )
+            target_cid = self.youtube_client_id if use_yt_app else self.client_id
+
+            if not self._ensure(target_cid):
                 return
 
             try:
@@ -2435,7 +2467,7 @@ class DiscordRPC:
                         end   = int(now - cur_float + dur)
 
                 display_title = _clean_track_title(title) if _rpc_settings.get("cleanTitles", False) else title
-                large_image   = artwork if artwork else "ytmusic_logo"
+                large_image   = artwork if artwork else (None if use_yt_app else "ytmusic_logo")
                 default_app   = "YouTube" if source == "youtube" else "YouTube Music"
                 large_text    = (album or default_app)[:128].ljust(2)
                 listened_str  = _format_listened(self._current_listened_seconds())
@@ -2484,19 +2516,25 @@ class DiscordRPC:
                     lyrics_url = f"https://genius.com/search?q={q}"[:256]
                     buttons.append({"label": "\U0001f50d Search Lyrics", "url": lyrics_url})
 
-                act_type = ActivityType.WATCHING if source == "youtube" else ActivityType.LISTENING
+                yt_act = _rpc_settings.get("youtubeActivityType", "watching")
+                act_type = (
+                    ActivityType.WATCHING
+                    if (source == "youtube" and yt_act == "watching")
+                    else ActivityType.LISTENING
+                )
 
                 kwargs = dict(
                     details             = display_title[:128].ljust(2),
                     details_url         = clean_url[:256],
                     state               = state_str[:128].ljust(2),
-                    large_image         = large_image,
                     large_text          = large_text,
                     large_url           = clean_url[:256],
                     activity_type       = act_type,
                     status_display_type = status_disp,
                     buttons             = buttons,
                 )
+                if large_image:
+                    kwargs["large_image"] = large_image
                 if start:
                     kwargs["start"] = start
                 if end:
@@ -2931,7 +2969,7 @@ def main():
                 _sync_server.set_host_name(_host_name)
         elif mtype == "SET_RPC_SETTINGS":
             changed = False
-            for k in ("showSessionTimer", "showPaused", "showLyricsButton", "cleanTitles"):
+            for k in ("showSessionTimer", "showPaused", "showLyricsButton", "cleanTitles", "youtubeUseApp"):
                 if k in msg:
                     v = bool(msg.get(k))
                     if _rpc_settings.get(k) != v:
@@ -2943,6 +2981,13 @@ def main():
                     sd = "details"
                 if _rpc_settings.get("statusDisplayType") != sd:
                     _rpc_settings["statusDisplayType"] = sd
+                    changed = True
+            if "youtubeActivityType" in msg:
+                ya = str(msg.get("youtubeActivityType") or "watching").lower()
+                if ya not in _ALLOWED_YT_ACTIVITY:
+                    ya = "watching"
+                if _rpc_settings.get("youtubeActivityType") != ya:
+                    _rpc_settings["youtubeActivityType"] = ya
                     changed = True
             if changed and rpc:
                 rpc.update(broadcast=False)
