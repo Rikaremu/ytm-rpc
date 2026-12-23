@@ -355,6 +355,14 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "POPUP_RETRY_TUNNEL") {
+    if (settings.listenAlong) {
+      postToNative({ type: "TUNNEL_RETRY" });
+    }
+    sendResponse({ ok: true });
+    return true;
+  }
+
   if (msg.type === "POPUP_SET_ROOM_PASSWORD") {
     settings.roomPasswordEnabled = Boolean(msg.enabled);
     if (typeof msg.password === "string") {

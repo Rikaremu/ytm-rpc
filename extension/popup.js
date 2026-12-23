@@ -2,7 +2,7 @@ const _br = (typeof browser !== "undefined" ? browser : chrome);
 "use strict";
 
 const SAFE_ARTWORK_HOSTS = ["ytimg.com", "googleusercontent.com", "ggpht.com", "gstatic.com"];
-const MIN_BRIDGE_VERSION = "1.4.1";
+const MIN_BRIDGE_VERSION = "1.4.2";
 
 function isValidCustomTunnelUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return false;
@@ -66,7 +66,38 @@ const PATHS = {
   link:   "M14 3v2h3.59l-9.3 9.29 1.42 1.42L19 6.41V10h2V3h-7zm-1 16H5V7h7V5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4h-2v4z",
   gear:   "M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96a7.02 7.02 0 0 0-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",
   eye:    "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z",
+  music:  "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z",
+  plug:   "M16.01 7L16 3h-2v4h-4V3H8v4h-.01C7 6.99 6 7.99 6 8.99v5.49L9.5 18v3h5v-3l3.5-3.51v-5.5c0-1-1-2-1.99-1.99z",
+  warn:   "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z",
+  listen: "M12 3a9 9 0 0 0-9 9v7c0 1.1.9 2 2 2h4v-8H5v-1c0-3.87 3.13-7 7-7s7 3.13 7 7v1h-4v8h4c1.1 0 2-.9 2-2v-7a9 9 0 0 0-9-9z",
 };
+
+function makeArtPlaceholder() {
+  const ph = el("div", "art-ph");
+  ph.appendChild(makeSVG("music", 26));
+  return ph;
+}
+
+function copyTextSafe(text, onDone) {
+  const fallback = () => {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (ok && onDone) onDone();
+    } catch (_) {}
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => { if (onDone) onDone(); }).catch(fallback);
+  } else {
+    fallback();
+  }
+}
 
 function makeSVG(key, size) {
   const ns  = "http://www.w3.org/2000/svg";
@@ -93,7 +124,7 @@ function clearRoot() {
 }
 
 // State
-let snapshot = null, snapshotAt = 0, manuallyClear = false, rafId = null;
+let snapshot = null, snapshotAt = 0, manuallyClear = false, progTimer = null;
 let bridgeConnected = true, bridgeError = null, bridgeVersion = null;
 let bridgeStatus = {
   discordConnected: null,
@@ -164,7 +195,9 @@ function makeBridgeNotice(compact) {
   }
 
   const card = el("div", "bridge-card");
-  card.appendChild(el("div", "bridge-card-icon", "\uD83D\uDD0C"));
+  const iconBox = el("div", "bridge-card-icon");
+  iconBox.appendChild(makeSVG("plug", 22));
+  card.appendChild(iconBox);
   card.appendChild(el("div", "bridge-card-title", "Companion App Required"));
   card.appendChild(el(
     "div",
@@ -210,31 +243,32 @@ function makeListenAlongBar() {
     const bar = el("div", "la-bar");
     const cnt = bridgeStatus.listenerCount || 0;
     const label = cnt > 0
-      ? `\uD83C\uDFA7 Listen Along \u00b7 ${cnt} listening`
-      : "\uD83C\uDFA7 Listen Along live";
-    const info = el("div", "la-info", label);
+      ? `Listen Along \u00b7 ${cnt} listening`
+      : "Listen Along live";
+    const info = el("div", "la-info");
     info.title = url;
+    info.appendChild(makeSVG("listen", 13));
+    info.appendChild(el("span", "la-info-txt", label));
     const actions = el("div", "la-actions");
     const copyBtn = el("button", "la-btn", "Copy Link");
     copyBtn.type = "button";
     copyBtn.addEventListener("click", () => {
-      const done = () => {
-        copyBtn.textContent = "Copied!";
+      copyTextSafe(url, () => {
+        copyBtn.textContent = "Copied";
         copyBtn.classList.add("copied");
         setTimeout(() => {
           copyBtn.textContent = "Copy Link";
           copyBtn.classList.remove("copied");
         }, 1600);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(url).then(done).catch(() => {});
-      }
+      });
     });
-    const openLink = el("a", "la-btn", "\u2197");
+    const openLink = el("a", "la-btn");
     openLink.href = url;
     openLink.target = "_blank";
     openLink.rel = "noopener noreferrer";
     openLink.title = "Open Listen Along page";
+    openLink.setAttribute("aria-label", "Open Listen Along page");
+    openLink.appendChild(makeSVG("link", 12));
     actions.appendChild(copyBtn);
     actions.appendChild(openLink);
     bar.appendChild(info);
@@ -243,15 +277,35 @@ function makeListenAlongBar() {
   }
   if (st === "starting") {
     const bar = el("div", "la-bar starting");
-    bar.appendChild(el("div", "la-info", "\u23F3 Starting Listen Along tunnel\u2026"));
+    const info = el("div", "la-info");
+    info.appendChild(el("span", "la-dot"));
+    info.appendChild(el("span", "la-info-txt", "Starting Listen Along tunnel\u2026"));
+    bar.appendChild(info);
     return bar;
   }
   if (st === "error") {
     const bar = el("div", "la-bar error");
     const msg = bridgeStatus.tunnelError || "Listen Along tunnel unavailable";
-    const info = el("div", "la-info", "\u26A0\uFE0F " + msg);
+    const info = el("div", "la-info");
     info.title = msg;
+    info.appendChild(makeSVG("warn", 13));
+    info.appendChild(el("span", "la-info-txt", msg));
+    const actions = el("div", "la-actions");
+    const retryBtn = el("button", "la-btn", "Retry");
+    retryBtn.type = "button";
+    retryBtn.addEventListener("click", () => {
+      retryBtn.disabled = true;
+      retryBtn.textContent = "Retrying\u2026";
+      try {
+        _br.runtime.sendMessage({ type: "POPUP_RETRY_TUNNEL" }, () => {
+          if (_br.runtime.lastError) {}
+        });
+      } catch (_) {}
+      setTimeout(poll, 450);
+    });
+    actions.appendChild(retryBtn);
     bar.appendChild(info);
+    bar.appendChild(actions);
     return bar;
   }
   return null;
@@ -557,9 +611,16 @@ function makeGearBtn() {
   return btn;
 }
 
+function stopProgTimer() {
+  if (progTimer !== null) {
+    clearInterval(progTimer);
+    progTimer = null;
+  }
+}
+
 // Render: empty
 function renderEmpty(cleared) {
-  cancelAnimationFrame(rafId);
+  stopProgTimer();
   clearRoot();
 
   if (!bridgeConnected) {
@@ -583,7 +644,9 @@ function renderEmpty(cleared) {
     const laBar = makeListenAlongBar();
     if (laBar) root.appendChild(laBar);
     const wrap = el("div", "empty");
-    wrap.appendChild(el("div", "empty-icon", "\uD83C\uDFB5"));
+    const emptyIcon = el("div", "empty-icon");
+    emptyIcon.appendChild(makeSVG("music", 22));
+    wrap.appendChild(emptyIcon);
     wrap.appendChild(el("div", null, "No song playing"));
     const hint = el("div", null, "Open YouTube Music and play a track");
     hint.style.marginTop = "5px"; hint.style.fontSize = "10px"; hint.style.color = "#555";
@@ -593,7 +656,7 @@ function renderEmpty(cleared) {
 
   const ctrl = el("div", "controls");
   if (cleared) {
-    const btn = el("button", "ctrl-btn ctrl-small", "\u25B6 Resume RPC");
+    const btn = el("button", "ctrl-btn ctrl-small", "Resume RPC");
     btn.addEventListener("click", () => {
       manuallyClear = false;
       _br.runtime.sendMessage({ type: "POPUP_RESUME" });
@@ -608,13 +671,15 @@ function renderEmpty(cleared) {
 
 // Render: error
 function renderError() {
-  cancelAnimationFrame(rafId);
+  stopProgTimer();
   dot.className         = "dot off";
   hdrSub.textContent    = "Extension disconnected";
   footerTxt.textContent = "Unavailable";
   clearRoot();
   const wrap = el("div", "empty");
-  wrap.appendChild(el("div", "empty-icon", "\u26A0\uFE0F"));
+  const errIcon = el("div", "empty-icon");
+  errIcon.appendChild(makeSVG("warn", 22));
+  wrap.appendChild(errIcon);
   wrap.appendChild(el("div", null, "Background service unavailable"));
   const hint = el("div", null, "Reload the extension or click Retry below");
   hint.style.marginTop = "5px"; hint.style.fontSize = "10px"; hint.style.color = "#555";
@@ -660,10 +725,10 @@ function renderPlayer(state, cleared) {
     const img = document.createElement("img");
     img.className = "art"; img.alt = "art";
     img.setAttribute("src", state.artworkUrl);
-    img.addEventListener("error", function() { img.replaceWith(el("div", "art-ph", "\uD83C\uDFB5")); });
+    img.addEventListener("error", function() { img.replaceWith(makeArtPlaceholder()); });
     artWrap.appendChild(img);
   } else {
-    artWrap.appendChild(el("div", "art-ph", "\uD83C\uDFB5"));
+    artWrap.appendChild(makeArtPlaceholder());
   }
   const spin = el("div", "spin-ring" + (state.paused ? "" : " playing"));
   spin.id = "spin";
@@ -713,7 +778,7 @@ function renderPlayer(state, cleared) {
   }
 
   // Stop / Resume RPC button (updates immediately without waiting for poll)
-  const rpcLabel = cleared ? "\u25B6 Resume RPC" : "\u2715 Stop RPC";
+  const rpcLabel = cleared ? "Resume RPC" : "Stop RPC";
   const btnRpc = el("button", "ctrl-btn ctrl-small" + (cleared ? "" : " danger"), rpcLabel);
   btnRpc.addEventListener("click", () => {
     if (cleared) {
@@ -734,11 +799,16 @@ function renderPlayer(state, cleared) {
   btnNext.addEventListener("click", () => _br.runtime.sendMessage({ type: "POPUP_NEXT" }));
   btnPlay.addEventListener("click", () => {
     _br.runtime.sendMessage({ type: "POPUP_PLAYPAUSE" });
+    snapshot.currentTime = liveTime();
+    snapshotAt = Date.now();
     snapshot.paused = !snapshot.paused;
     while (btnPlay.firstChild) btnPlay.removeChild(btnPlay.firstChild);
     btnPlay.appendChild(makeSVG(snapshot.paused ? "play" : "pause"));
     const sp = document.getElementById("spin");
     if (sp) sp.className = "spin-ring" + (snapshot.paused ? "" : " playing");
+    updateProgressUI();
+    if (snapshot.paused) stopProgTimer();
+    else startProgTimer();
   });
   progWrap.addEventListener("click", function(e) {
     if (!state.duration || state.isLive) return;
@@ -746,39 +816,52 @@ function renderPlayer(state, cleared) {
     snapshot.currentTime = Math.floor(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * state.duration);
     snapshotAt = Date.now();
     _br.runtime.sendMessage({ type: "POPUP_SEEK", time: snapshot.currentTime });
-    tick();
+    updateProgressUI();
   });
 
-  // Animated progress
-  cancelAnimationFrame(rafId);
-  function tick() {
+  // Throttled progress updates (250ms while playing, 0 timers when paused or live)
+  function updateProgressUI() {
     const fill = document.getElementById("prog-fill"), thumb = document.getElementById("prog-thumb");
     const tC   = document.getElementById("t-cur");
-    if (!fill) return;
+    if (!fill) { stopProgTimer(); return; }
     if (snapshot && snapshot.isLive) {
       fill.style.width = "100%";
       if (thumb) thumb.style.left = "100%";
       if (tC) tC.textContent = "\u25cf LIVE";
+      stopProgTimer();
       return;
     }
     const cur = liveTime(), pct = Math.min(100, cur / ((snapshot && snapshot.duration) || 1) * 100);
     fill.style.width = pct + "%";
     if (thumb) thumb.style.left = pct + "%";
     if (tC)    tC.textContent   = fmt(cur);
-    rafId = requestAnimationFrame(tick);
   }
-  tick();
+  function startProgTimer() {
+    stopProgTimer();
+    if (snapshot && !snapshot.paused && !snapshot.isLive) {
+      progTimer = setInterval(updateProgressUI, 250);
+    }
+  }
+  updateProgressUI();
+  startProgTimer();
 }
 
 // Central redraw using local state
 function redraw() {
-  if (showSettings) { renderSettings(); return; }
+  if (showSettings) { stopProgTimer(); renderSettings(); return; }
   if (snapshot && snapshot.type === "STATE") {
     renderPlayer(snapshot, manuallyClear);
   } else {
     renderEmpty(manuallyClear);
   }
 }
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && showSettings) {
+    showSettings = false;
+    redraw();
+  }
+});
 
 // Poll loop
 function poll() {

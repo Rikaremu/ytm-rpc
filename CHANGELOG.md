@@ -1,4 +1,17 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-23 (v1.4.2 - Cloudflare HTTP/2 ISP/CGNAT Fix, Registration Enforcement, 429 Cooldown & Clean Vector UI)
+
+### Fixed & Improved
+- **Cloudflare Tunnel HTTP/2 Transport (`bridge/ytm_bridge.py`):** Switched both Quick Tunnels and Custom Named Tunnels to `--protocol http2` (outbound TCP 443 / HTTPS instead of UDP 7844 QUIC), fixing connection failures and dropped tunnels behind strict residential ISPs and CGNAT gateways.
+- **Strict Tunnel Registration & Non-Blocking Timeouts (`bridge/ytm_bridge.py`):**
+  - Both `start_cloudflare_tunnel()` and `start_custom_cloudflare_tunnel()` now read `cloudflared` output on a non-blocking daemon queue so deadlines are strictly enforced even if a connection stalls silently.
+  - Both strictly require `"Registered tunnel connection"` before saving or publishing a URL; if registration fails or times out, `cloudflared.exe` is killed cleanly instead of leaking or advertising a dead `ENOTFOUND` URL.
+- **CGNAT 429 Rate-Limit Protection (`bridge/ytm_bridge.py`):** On Cloudflare `429 / Too Many Requests`, `cloudflared.exe` is terminated immediately and a 90-second Quick Tunnel cooldown is enforced (failing fast with remaining seconds instead of hammering Cloudflare and extending shared-IP bans; Custom Tunnels bypass the Quick Tunnel cooldown).
+- **Inline Tunnel Retry & Cleaner Vector UI (`extension/popup.html`, `popup.js`, `background.js`, `bridge/ytm_bridge.py`):**
+  - Added an inline **Retry** button on the popup's Listen Along error banner (`TUNNEL_RETRY`) plus clipboard copy fallback and `Esc` key to close Settings.
+  - Replaced emoji UI icons across the extension popup and Listen Along web player with minimal inline SVGs (keeping emoji reactions on Listen Along), added dark scrollbar styling for the Up Next queue, and added `:focus-visible` outlines.
+  - Replaced continuous 60 FPS `requestAnimationFrame` DOM writes in both the popup and Listen Along page with lightweight 250ms throttled updates (0 active timers when paused or hidden).
+
 ## Date: 2026-12-19 (v1.4.1 - Live Popup Status & Copy Link, RPC Spam Fix, Scoped Process Cleanup & MediaSession)
 
 ### Fixed & Added

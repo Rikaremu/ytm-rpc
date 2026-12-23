@@ -23,6 +23,7 @@ import signal
 import subprocess
 import re
 import asyncio
+import queue
 import socket
 import hashlib
 import hmac
@@ -127,7 +128,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .drift-bad{color:#ed4245}
 .live-pill{color:#ff3333;font-weight:700;letter-spacing:.4px}
 .prog-fill.live{width:100%!important;background:linear-gradient(90deg,#cc0000,#ff3333,#ff5252)}
-.btn{display:block;margin-top:10px;padding:9px;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none;transition:background .15s}
+.btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:10px;padding:9px;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none;transition:background .15s,border-color .15s,color .15s}
 .btn-red{background:#ff1a1a;color:#fff}
 .btn-red:hover{background:#e00}
 .btn-ghost{background:#1f1f1f;color:#ddd;border:1px solid #2d2d2d}
@@ -136,15 +137,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .toolbar{display:flex;align-items:center;gap:8px;margin-top:10px;}
 .toolbar .btn{margin-top:0;flex:1;padding:8px 10px;}
 .vol-wrap{display:flex;align-items:center;gap:6px;background:#1b1b1b;border:1px solid #262626;border-radius:8px;padding:5px 9px;}
-.vol-btn{background:none;border:none;color:#ccc;cursor:pointer;font-size:13px;line-height:1;padding:2px;}
+.vol-btn{background:none;border:none;color:#ccc;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:2px;}
 .vol-btn:hover{color:#fff;}
 .vol-slider{width:68px;accent-color:#ff2a2a;cursor:pointer;height:4px;}
-.join-overlay{position:absolute;inset:0;background:rgba(13,13,13,.93);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;z-index:10;backdrop-filter:blur(4px);transition:opacity .3s;}
+.join-overlay{position:absolute;inset:0;background:rgba(13,13,13,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;z-index:10;backdrop-filter:blur(4px);transition:opacity .3s;}
 .join-overlay.hidden{opacity:0;pointer-events:none;}
-.join-icon{font-size:44px;}
+.join-icon{width:54px;height:54px;border-radius:14px;background:#1a1a1a;border:1px solid #2a2a2a;color:#e0e0e0;display:flex;align-items:center;justify-content:center;}
 .join-song{font-size:15px;font-weight:700;color:#fff;text-align:center;line-height:1.3;max-width:280px;}
 .join-artist{font-size:12px;color:#999;text-align:center;}
-.join-btn{margin-top:6px;padding:13px 32px;background:#ff1a1a;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:800;cursor:pointer;letter-spacing:.3px;transition:background .15s;}
+.join-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-top:6px;padding:12px 28px;background:#ff1a1a;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;letter-spacing:.2px;transition:background .15s;}
 .join-btn:hover{background:#e00;}
 .join-btn:disabled{opacity:.6;cursor:wait;}
 .join-hint{font-size:10px;color:#555;text-align:center;}
@@ -170,6 +171,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .queue-toggle{width:100%;background:none;border:none;color:#888;font-size:11px;font-weight:700;letter-spacing:.3px;display:flex;align-items:center;justify-content:space-between;padding:4px 2px;cursor:pointer;}
 .queue-toggle:hover{color:#ddd;}
 .queue-list{display:none;margin-top:6px;max-height:165px;overflow-y:auto;padding-right:2px;}
+.queue-list::-webkit-scrollbar{width:5px;}
+.queue-list::-webkit-scrollbar-thumb{background:#2a2a2a;border-radius:4px;}
 .queue-box.open .queue-list{display:block;}
 .queue-item{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;font-size:11px;}
 .queue-item:nth-child(odd){background:#181818;}
@@ -184,19 +187,19 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 <div class="react-stage" id="react-stage" aria-hidden="true"></div>
 <div class="card" id="card">
   <div class="join-overlay" id="join-overlay">
-    <div class="join-icon" id="join-icon">&#127925;</div>
+    <div class="join-icon" id="join-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg></div>
     <div class="join-song" id="join-song">Waiting for stream&hellip;</div>
     <div class="join-artist" id="join-artist"></div>
     <div class="pw-box" id="pw-box">
       <input id="pw-input" class="pw-input" type="password" maxlength="64" autocomplete="off" placeholder="Room password">
       <div class="pw-err" id="pw-err"></div>
     </div>
-    <button id="join-btn" class="join-btn">&#9654;&nbsp;Join Stream</button>
+    <button id="join-btn" class="join-btn">Join Stream</button>
     <div class="join-hint" id="join-hint">Audio &amp; video start when you tap Join</div>
   </div>
   <div class="art-wrap">
     <img id="art" alt="">
-    <div class="art-ph" id="art-ph">&#127925;</div>
+    <div class="art-ph" id="art-ph"><svg width="52" height="52" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg></div>
     <div class="pulse-ring" id="pulse"></div>
   </div>
   <div class="yt-stage" id="yt-stage"><div id="yt-player"></div></div>
@@ -209,9 +212,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
     <div class="sync-status" id="sync">Tap Join Stream to listen</div>
     <div class="dbg" id="dbg">events: 0 &middot; drift: &mdash;</div>
     <div class="toolbar">
-      <button id="mode-btn" class="btn btn-ghost" title="Switch between compact audio card and 16:9 video">&#128250; Watch Video</button>
+      <button id="mode-btn" class="btn btn-ghost" title="Switch between compact audio card and 16:9 video">Watch Video</button>
       <div class="vol-wrap" title="Local volume">
-        <button id="vol-btn" class="vol-btn">&#128266;</button>
+        <button id="vol-btn" class="vol-btn" aria-label="Toggle mute"></button>
         <input id="vol-slider" class="vol-slider" type="range" min="0" max="100" value="100">
       </div>
     </div>
@@ -271,13 +274,36 @@ try{var sv=parseInt(localStorage.getItem('ytm_vol'),10);if(!isNaN(sv)&&sv>=0&&sv
 var SEEK_LEAD_SEC=0.25,SEEK_COOLDOWN_MS=4000,BIG_JUMP_SEC=6.0,BIG_JUMP_COOLDOWN_MS=1000,HARD_SEEK_SEC=2.2,BUFFER_SYNC_MIN_SEC=0.55;
 var LIVE_EDGE_TOL_SEC=15;
 
+var ICO={
+  music:'M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z',
+  lock:'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
+  video:'M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z',
+  volHigh:'M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
+  volLow:'M18.5 12A4.5 4.5 0 0 0 16 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z',
+  volMute:'M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z'
+};
+function mkIco(key,sz){
+  var ns='http://www.w3.org/2000/svg';
+  var s=document.createElementNS(ns,'svg');
+  s.setAttribute('width',sz||15);s.setAttribute('height',sz||15);
+  s.setAttribute('viewBox','0 0 24 24');s.setAttribute('fill','currentColor');
+  var p=document.createElementNS(ns,'path');p.setAttribute('d',ICO[key]||ICO.music);
+  s.appendChild(p);return s;
+}
+function setBtnWithIcon(el,icoKey,label,sz){
+  if(!el)return;
+  while(el.firstChild)el.removeChild(el.firstChild);
+  el.appendChild(mkIco(icoKey,sz||15));
+  if(label)el.appendChild(document.createTextNode(label));
+}
+
 function setVideoMode(on,fromUser){
   if(fromUser)userModeChoice=on?'video':'audio';
   videoMode=!!on;
   var card=qs('#card'),btn=qs('#mode-btn');
   if(card)card.className='card'+(videoMode?' video-mode':'');
   if(btn){
-    btn.textContent=videoMode?'\ud83c\udfb5 Audio Only':'\ud83d\udcfa Watch Video';
+    setBtnWithIcon(btn,videoMode?'music':'video',videoMode?'Audio Only':'Watch Video',14);
     btn.className='btn btn-ghost'+(videoMode?' active':'');
   }
 }
@@ -289,7 +315,10 @@ function toggleVideoMode(){
 function applyVolume(){
   var sl=qs('#vol-slider'),vb=qs('#vol-btn');
   if(sl)sl.value=isMuted?0:savedVol;
-  if(vb)vb.textContent=(isMuted||savedVol===0)?'\ud83d\udd07':(savedVol<50?'\ud83d\udd09':'\ud83d\udd0a');
+  if(vb){
+    var vk=(isMuted||savedVol===0)?'volMute':(savedVol<50?'volLow':'volHigh');
+    setBtnWithIcon(vb,vk,'',16);
+  }
   if(player&&playerReady){
     try{
       if(isMuted||savedVol===0){player.mute();}
@@ -310,6 +339,7 @@ function toggleMute(){
   if(!isMuted&&savedVol===0)savedVol=80;
   applyVolume();
 }
+setVideoMode(false,false);
 applyVolume();
 
 function fmt(s){
@@ -372,14 +402,14 @@ function setRateSafe(r){
 }
 
 function syncStatusText(){
-  if(localPaused)return '\u23f8 Host paused';
+  if(localPaused)return 'Host paused';
   var rn=hostRate!==1?' ('+hostRate+'x)':'';
   if(localLive){
     var b=getHostBehindLive();
-    if(b>=LIVE_EDGE_TOL_SEC)return '\u25b6 Live DVR (-'+fmt(b)+' behind)'+rn;
-    return '\ud83d\udd34 Listening LIVE'+rn;
+    if(b>=LIVE_EDGE_TOL_SEC)return 'Live DVR (-'+fmt(b)+' behind)'+rn;
+    return 'LIVE'+rn;
   }
-  return '\u25b6 Listening along in sync'+rn;
+  return 'Listening along in sync'+rn;
 }
 
 function checkAutoLive(){
@@ -581,8 +611,8 @@ window.onYouTubeIframeAPIReady=function(){
         pendingBufferSync=false;
         var code=e&&e.data;
         var msg=(code===101||code===150)
-          ?'\u26a0\ufe0f Audio unavailable \u2014 uploader disabled embedding. Progress still syncs!'
-          :'\u26a0\ufe0f Audio unavailable (YouTube error '+(code||'?')+') \u2014 progress still syncs!';
+          ?'Audio unavailable \u2014 uploader disabled embedding. Progress still syncs.'
+          :'Audio unavailable (YouTube error '+(code||'?')+') \u2014 progress still syncs.';
         qs('#sync').textContent=msg;
         qs('#sync').className='sync-status paused';
       }
@@ -652,8 +682,8 @@ function showPasswordLock(errMsg){
   var box=qs('#pw-box'),err=qs('#pw-err'),inp=qs('#pw-input'),btn=qs('#join-btn');
   if(box)box.classList.add('show');
   if(err)err.textContent=errMsg||'';
-  if(btn){btn.disabled=false;btn.textContent='\u25b6\u00a0Join Stream';}
-  qs('#join-icon').textContent='\ud83d\udd12';
+  if(btn){btn.disabled=false;btn.textContent='Join Stream';}
+  setBtnWithIcon(qs('#join-icon'),'lock','',24);
   qs('#join-song').textContent='Password Required';
   qs('#join-artist').textContent='Enter the room password to join';
   qs('#join-hint').textContent='Ask the host for the room password';
@@ -788,8 +818,8 @@ function applyState(state){
   }
 }
 
-var lastDbgAt=0,lastSyncAt=0;
-(function tick(now){
+var lastUiAt=0,lastSyncAt=0;
+function renderProgressFrame(){
   if(localLive){
     renderLiveProgress();
   } else {
@@ -797,7 +827,13 @@ var lastDbgAt=0,lastSyncAt=0;
     qs('#pfill').style.width=(localDur>0?Math.min(100,t/localDur*100):0)+'%';
     qs('#tcur').textContent=fmt(t);
   }
-  if(now-lastDbgAt>=250){lastDbgAt=now;updateDebugReadout();}
+}
+(function tick(now){
+  if(!document.hidden&&now-lastUiAt>=250){
+    lastUiAt=now;
+    renderProgressFrame();
+    updateDebugReadout();
+  }
   if(now-lastSyncAt>=1000){lastSyncAt=now;syncDriftNow();}
   requestAnimationFrame(tick);
 })(0);
@@ -829,7 +865,7 @@ function connect(){
         clearPlaybackForLock(state.reason||'Incorrect password.');
       } else {
         var btn=qs('#join-btn'),err=qs('#pw-err'),inp=qs('#pw-input');
-        if(btn){btn.disabled=false;btn.textContent='\u25b6\u00a0Join Stream';}
+        if(btn){btn.disabled=false;btn.textContent='Join Stream';}
         if(err)err.textContent=state.reason||'Incorrect password.';
         if(inp){try{inp.focus();inp.select();}catch(_){}}
       }
@@ -844,8 +880,8 @@ function connect(){
       var box=qs('#pw-box'),err=qs('#pw-err'),btn=qs('#join-btn');
       if(box)box.classList.remove('show');
       if(err)err.textContent='';
-      if(btn){btn.disabled=false;btn.textContent='\u25b6\u00a0Join Stream';}
-      qs('#join-icon').textContent='\ud83c\udfb5';
+      if(btn){btn.disabled=false;btn.textContent='Join Stream';}
+      setBtnWithIcon(qs('#join-icon'),'music','',26);
       qs('#join-hint').textContent='Audio & video start when you tap Join';
       if(wantsJoin){wantsJoin=false;joinStream();}
       return;
@@ -1536,6 +1572,8 @@ class SyncServer:
 _cf_process = None
 _tunnel_lock = threading.Lock()
 _tunnel_starting = False
+TUNNEL_429_COOLDOWN_SEC = 90.0
+_tunnel_429_until: float = 0.0
 
 
 def _drain_pipe(pipe):
@@ -1544,6 +1582,51 @@ def _drain_pipe(pipe):
             pass
     except Exception:
         pass
+
+
+def _kill_proc_quiet(proc):
+    if proc is None:
+        return
+    try:
+        proc.kill()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=2)
+    except Exception:
+        pass
+
+
+def _start_line_reader(pipe) -> queue.Queue:
+    """Read lines from a subprocess pipe on a daemon thread so caller deadlines are strictly enforced."""
+    q: queue.Queue = queue.Queue()
+
+    def _reader():
+        try:
+            for line in iter(pipe.readline, ""):
+                q.put(line)
+        except Exception:
+            pass
+        finally:
+            q.put(None)
+
+    threading.Thread(target=_reader, daemon=True, name="CF-Stdout-Reader").start()
+    return q
+
+
+def _drain_queue_and_pipe(q: queue.Queue, pipe):
+    """Continue draining pipe after startup so cloudflared never blocks on a full stdout buffer."""
+    def _drainer():
+        try:
+            while True:
+                item = q.get()
+                if item is None:
+                    break
+        except Exception:
+            pass
+        _drain_pipe(pipe)
+
+    threading.Thread(target=_drainer, daemon=True, name="CF-Stdout-Drain").start()
 
 
 def stop_cloudflare_tunnel():
@@ -1587,28 +1670,34 @@ def _is_valid_tunnel_url(url: str) -> bool:
 
 def start_cloudflare_tunnel(port: int) -> str | None:
     """
-    Start a Cloudflare Quick Tunnel (no account/token needed).
-    Waits for both the public URL banner and tunnel registration before returning.
-    Returns the public https URL or None if cloudflared is unavailable.
+    Start a Cloudflare Quick Tunnel (no account/token needed) over HTTP/2 (TCP 443).
+    Strictly requires BOTH the public URL banner AND 'Registered tunnel connection'
+    before returning; kills cloudflared cleanly on failure, timeout, or 429 rate-limit.
     """
-    global _cf_process, _tunnel_error
+    global _cf_process, _tunnel_error, _tunnel_429_until
     _tunnel_error = None
+
+    now_m = time.monotonic()
+    if _tunnel_429_until > now_m:
+        rem = max(1, int(math.ceil(_tunnel_429_until - now_m)))
+        _tunnel_error = f"Cloudflare rate-limited (429) — try again in {rem}s or use Custom Tunnel"
+        log.warning(f"Skipping Quick Tunnel start during 429 cooldown ({rem}s remaining)")
+        return None
+
     cf = _find_cloudflared()
     if not cf or not os.path.exists(cf):
         _tunnel_error = "cloudflared.exe not found"
         log.warning("cloudflared not found — listen-along tunnel unavailable")
         return None
 
+    proc = None
     try:
         if _cf_process is not None:
-            try:
-                _cf_process.kill()
-            except Exception:
-                pass
+            _kill_proc_quiet(_cf_process)
             _cf_process = None
 
         proc = subprocess.Popen(
-            [cf, "tunnel", "--url", f"http://127.0.0.1:{port}", "--no-autoupdate"],
+            [cf, "tunnel", "--url", f"http://127.0.0.1:{port}", "--protocol", "http2", "--no-autoupdate"],
             stdin=subprocess.DEVNULL,   # CRITICAL: do not inherit native messaging pipe
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -1617,19 +1706,33 @@ def start_cloudflare_tunnel(port: int) -> str | None:
         )
         _cf_process = proc
 
+        line_q = _start_line_reader(proc.stdout)
         url_pat = re.compile(r"https://[a-z0-9\-]+\.trycloudflare\.com")
         found_url = None
-        deadline = time.time() + 40
+        registered = False
+        rate_limited = False
+        deadline = time.monotonic() + 40.0
         reg_deadline = None
-        while time.time() < deadline:
-            if reg_deadline is not None and time.time() >= reg_deadline:
+
+        while True:
+            now_m = time.monotonic()
+            limit = min(deadline, reg_deadline) if reg_deadline is not None else deadline
+            remaining = limit - now_m
+            if remaining <= 0 or not _listen_along_enabled:
                 break
-            line = proc.stdout.readline()
-            if not line:
+            try:
+                line = line_q.get(timeout=min(0.5, remaining))
+            except queue.Empty:
+                if proc.poll() is not None:
+                    break
+                continue
+            if line is None:
                 break
             if "429" in line or "Too Many Requests" in line:
-                _tunnel_error = "Cloudflare rate-limited (429) — try again in a few minutes"
-                log.warning("Cloudflare Quick Tunnel rate-limited (429) — try again in a few minutes")
+                rate_limited = True
+                _tunnel_429_until = time.monotonic() + TUNNEL_429_COOLDOWN_SEC
+                _tunnel_error = "Cloudflare rate-limited (429) — wait 90s or use Custom Tunnel"
+                log.warning("Cloudflare Quick Tunnel rate-limited (429) — entering 90s cooldown")
                 break
             if found_url is None:
                 m = url_pat.search(line)
@@ -1637,27 +1740,35 @@ def start_cloudflare_tunnel(port: int) -> str | None:
                     cand = m.group(0)
                     if _is_valid_tunnel_url(cand):
                         found_url = cand
-                        reg_deadline = min(deadline, time.time() + 12)
+                        reg_deadline = min(deadline, time.monotonic() + 15.0)
                         log.info(f"Cloudflare tunnel URL assigned: {found_url} (waiting for registration...)")
                         continue
-            elif "Registered tunnel connection" in line:
-                log.info(f"Cloudflare tunnel registered: {found_url}")
-                break
+            if "Registered tunnel connection" in line:
+                registered = True
+                log.info(f"Cloudflare tunnel registered: {found_url or '(pending url)'}")
+                if found_url is not None:
+                    break
 
-        if found_url and proc.poll() is None:
+        if found_url and registered and proc.poll() is None and _listen_along_enabled and not rate_limited:
             save_tunnel_url(found_url)
-            threading.Thread(
-                target=_drain_pipe,
-                args=(proc.stdout,),
-                daemon=True,
-            ).start()
+            _drain_queue_and_pipe(line_q, proc.stdout)
             return found_url
 
-        if not _tunnel_error:
-            _tunnel_error = "Could not establish Cloudflare Quick Tunnel"
-        log.warning("cloudflared started but tunnel did not become ready")
+        # Never leave a zombie cloudflared running or advertise an unregistered/dead URL
+        _kill_proc_quiet(proc)
+        if _cf_process is proc:
+            _cf_process = None
+        if not _tunnel_error and _listen_along_enabled:
+            if found_url and not registered:
+                _tunnel_error = "Tunnel failed to register — ISP/firewall may be blocking Cloudflare"
+            else:
+                _tunnel_error = "Could not establish Cloudflare Quick Tunnel"
+        log.warning(f"Cloudflare Quick Tunnel failed (url={bool(found_url)}, registered={registered}): {_tunnel_error}")
         return None
     except Exception as e:
+        _kill_proc_quiet(proc)
+        if _cf_process is proc:
+            _cf_process = None
         _tunnel_error = "Cloudflare tunnel failed to start"
         log.error(f"cloudflared tunnel failed: {e}")
         return None
@@ -1665,8 +1776,8 @@ def start_cloudflare_tunnel(port: int) -> str | None:
 
 def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
     """
-    Start a named Cloudflare Tunnel using a user-supplied token (passed via env var, never argv/logs)
-    and return the validated public_url once connected (or alive past startup).
+    Start a named Cloudflare Tunnel over HTTP/2 using a user-supplied token (passed via env var,
+    never argv/logs) and return the validated public_url only once registered.
     """
     global _cf_process, _tunnel_error
     _tunnel_error = None
@@ -1682,18 +1793,16 @@ def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
         log.warning("cloudflared not found — custom tunnel unavailable")
         return None
 
+    proc = None
     try:
         if _cf_process is not None:
-            try:
-                _cf_process.kill()
-            except Exception:
-                pass
+            _kill_proc_quiet(_cf_process)
             _cf_process = None
 
         env = dict(os.environ)
         env["TUNNEL_TOKEN"] = clean_tok
         proc = subprocess.Popen(
-            [cf, "tunnel", "--no-autoupdate", "run"],
+            [cf, "tunnel", "--no-autoupdate", "--protocol", "http2", "run"],
             stdin=subprocess.DEVNULL,   # CRITICAL: do not inherit native messaging pipe
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -1703,44 +1812,49 @@ def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
         )
         _cf_process = proc
 
-        deadline = time.time() + 20
-        while time.time() < deadline:
-            if proc.poll() is not None:
-                _tunnel_error = f"Custom tunnel exited early (code {proc.returncode})"
-                log.warning(f"Custom cloudflared exited early (code={proc.returncode})")
-                return None
-            line = proc.stdout.readline()
-            if not line:
+        line_q = _start_line_reader(proc.stdout)
+        registered = False
+        deadline = time.monotonic() + 25.0
+
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not _listen_along_enabled:
                 break
-            if "Registered tunnel connection" in line or "Initial protocol" in line:
-                log.info(f"Custom Cloudflare tunnel connected: {clean_url}")
-                threading.Thread(
-                    target=_drain_pipe,
-                    args=(proc.stdout,),
-                    daemon=True,
-                ).start()
-                return clean_url
+            try:
+                line = line_q.get(timeout=min(0.5, remaining))
+            except queue.Empty:
+                if proc.poll() is not None:
+                    break
+                continue
+            if line is None:
+                break
             if "Provided Tunnel token is not valid" in line or "unauthorized" in line.lower():
                 _tunnel_error = "Invalid Cloudflare Tunnel token"
                 log.warning("Custom cloudflared rejected tunnel token")
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-                return None
+                break
+            if "Registered tunnel connection" in line:
+                registered = True
+                log.info(f"Custom Cloudflare tunnel registered: {clean_url}")
+                break
 
-        if proc.poll() is None:
-            log.info(f"Custom Cloudflare tunnel running: {clean_url}")
-            threading.Thread(
-                target=_drain_pipe,
-                args=(proc.stdout,),
-                daemon=True,
-            ).start()
+        if registered and proc.poll() is None and _listen_along_enabled:
+            _drain_queue_and_pipe(line_q, proc.stdout)
             return clean_url
-        _tunnel_error = "Custom tunnel stopped before connecting"
-        log.warning("Custom cloudflared stopped before registering a connection")
+
+        _kill_proc_quiet(proc)
+        if _cf_process is proc:
+            _cf_process = None
+        if not _tunnel_error and _listen_along_enabled:
+            if proc.poll() is not None:
+                _tunnel_error = f"Custom tunnel exited early (code {proc.returncode})"
+            else:
+                _tunnel_error = "Custom tunnel failed to register — check token and network"
+        log.warning(f"Custom Cloudflare tunnel failed (registered={registered}): {_tunnel_error}")
         return None
     except Exception as e:
+        _kill_proc_quiet(proc)
+        if _cf_process is proc:
+            _cf_process = None
         _tunnel_error = "Custom tunnel failed to start"
         log.error(f"Custom cloudflared tunnel failed: {e}")
         return None
@@ -2220,6 +2334,7 @@ _ALLOWED_UDP_MSG_TYPES = {
     "CLEAR",
     "TUNNEL_ON",
     "TUNNEL_OFF",
+    "TUNNEL_RETRY",
     "SET_PASSWORD",
     "SET_RPC_SETTINGS",
     "SET_TUNNEL_CONFIG",
@@ -2376,7 +2491,7 @@ def main():
             log.debug(f"Could not query master status: {e}")
         return fallback
 
-    ready_payload = {"type": "READY", "version": "1.4.1", "tunnelUrl": None, "master": is_master}
+    ready_payload = {"type": "READY", "version": "1.4.2", "tunnelUrl": None, "master": is_master}
     if is_master:
         ready_payload.update({
             "discordConnected": None,  # reconnect_loop checks immediately and pushes STATUS
@@ -2512,6 +2627,10 @@ def main():
                 _sync_server.broadcast({"type": "CLEAR"})
             if rpc:
                 rpc.update()
+        elif mtype == "TUNNEL_RETRY":
+            if is_master and _listen_along_enabled and not _tunnel_starting:
+                stop_cloudflare_tunnel()
+                threading.Thread(target=start_tunnel, daemon=True, name="CF-Tunnel-Retry").start()
         elif mtype == "SET_PASSWORD":
             if _sync_server is not None:
                 _sync_server.set_room_password(bool(msg.get("enabled")), msg.get("password") or "")
