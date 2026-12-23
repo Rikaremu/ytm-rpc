@@ -127,11 +127,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .artist{font-size:12px;color:#999;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prog-bg{height:4px;border-radius:2px;background:#2a2a2a;margin-bottom:4px}
 .prog-fill{height:100%;border-radius:2px;background:linear-gradient(90deg,#ff1a1a,#ff6b35);width:0;transition:width .25s linear}
-.times{display:flex;justify-content:space-between;font-size:10px;color:#444;font-variant-numeric:tabular-nums}
-.sync-status{font-size:11px;color:#444;text-align:center;margin-top:10px;padding-top:10px;border-top:1px solid #1e1e1e}
+.times{display:flex;justify-content:space-between;font-size:10px;color:#888;font-variant-numeric:tabular-nums}
+.sync-status{font-size:11px;color:#888;text-align:center;margin-top:10px;padding-top:10px;border-top:1px solid #1e1e1e}
 .sync-status.playing{color:#1db954}
-.sync-status.paused{color:#888}
-.dbg{font-size:10px;color:#555;text-align:center;margin-top:5px;font-variant-numeric:tabular-nums}
+.sync-status.paused{color:#aaa}
+.dbg{font-size:10px;color:#888;text-align:center;margin-top:5px;font-variant-numeric:tabular-nums}
 .drift-ok{color:#1db954}
 .drift-warn{color:#e8a838}
 .drift-bad{color:#ed4245}
@@ -147,7 +147,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .toolbar .btn{margin-top:0;flex:1;padding:8px 8px;}
 .resync-btn{flex:0 0 auto!important;width:auto!important;padding:8px 9px!important;font-size:11px;}
 .resync-btn.ok{background:#1a3320;color:#1db954;border-color:#264d31;}
-.shortcuts-hint{font-size:10px;color:#4a4a4a;text-align:center;}
+.shortcuts-hint{font-size:10px;color:rgba(255,255,255,.72);text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.85);background:rgba(13,13,13,.45);padding:4px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.07);backdrop-filter:blur(6px);}
 .vol-wrap{display:flex;align-items:center;gap:6px;background:#1b1b1b;border:1px solid #262626;border-radius:8px;padding:5px 9px;}
 .vol-btn{background:none;border:none;color:#ccc;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:2px;}
 .vol-btn:hover{color:#fff;}
@@ -166,9 +166,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .pw-input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #303030;background:#161616;color:#fff;font-size:13px;outline:none;text-align:center;transition:border-color .15s;}
 .pw-input:focus{border-color:#ff3333;}
 .pw-err{font-size:11px;color:#ff6b6b;text-align:center;line-height:1.4;min-height:15px;max-width:270px;}
-.credits{display:flex;align-items:center;justify-content:center;gap:10px;font-size:11px;color:#666;}
-.credits a{display:inline-flex;align-items:center;gap:4px;color:#777;text-decoration:none;transition:color .15s;}
-.credits a:hover{color:#ddd;}
+.credits{display:flex;align-items:center;justify-content:center;gap:10px;font-size:11px;color:rgba(255,255,255,.8);text-shadow:0 1px 4px rgba(0,0,0,.85);background:rgba(13,13,13,.48);padding:5px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.08);backdrop-filter:blur(6px);}
+.credits a{display:inline-flex;align-items:center;gap:4px;color:rgba(255,255,255,.88);text-decoration:none;transition:color .15s;}
+.credits a:hover{color:#fff;}
 .credits svg{width:14px;height:14px;fill:currentColor;display:block;}
 .react-stage{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:20;}
 .react-float{position:absolute;bottom:18%;font-size:28px;line-height:1;opacity:0;will-change:transform,opacity;animation:reactFloat 1.8s ease-out forwards;}
