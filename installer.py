@@ -23,8 +23,9 @@ def find_asset(name):
 
 APPDATA       = os.environ.get("APPDATA", EXE_DIR)
 INSTALL_DIR   = os.path.join(APPDATA, "ytm-rpc")
-APP_VERSION   = "1.4.2.1"
+APP_VERSION   = "1.5.0"
 VERSION_FILE  = os.path.join(INSTALL_DIR, "version.txt")
+BRIDGE_LOG_FILE = os.path.join(INSTALL_DIR, "ytm_bridge.log")
 HOST_DIR      = os.path.join(APPDATA, "Mozilla", "NativeMessagingHosts")
 MANIFEST_PATH = os.path.join(HOST_DIR, "ytm_rpc_host.json")
 REGISTRY_KEY  = r"Software\Mozilla\NativeMessagingHosts\ytm_rpc_host"
@@ -603,6 +604,59 @@ def open_extension_installer(on_launched=None):
         on_launched()
 
 
+def _redact_diagnostic_text(text):
+    """Strip local usernames, Cloudflare tunnel tokens, JWTs, and password values from diagnostics."""
+    import re
+    if not text:
+        return ""
+    out = re.sub(r"[A-Za-z]:\\Users\\[^\\\r\n]+", r"%USERPROFILE%", text, flags=re.IGNORECASE)
+    out = re.sub(r"eyJ[A-Za-z0-9_\-]{16,}(?:\.[A-Za-z0-9_\-]+)*", "<REDACTED_TOKEN>", out)
+    out = re.sub(r"(?i)(token|password|secret)\s*[:=]\s*\S+", r"\1=<REDACTED>", out)
+    return out
+
+
+def _detect_discord_ipc_pipes():
+    pipes = []
+    try:
+        for entry in os.scandir(r"\\?\pipe"):
+            if entry.name.startswith("discord-ipc-"):
+                pipes.append(entry.name)
+    except OSError:
+        pass
+    return sorted(pipes)
+
+
+def build_diagnostics_text(installer_logs=None, max_bridge_lines=35):
+    """Build a redacted plain-text diagnostic report suitable for sharing in bug reports."""
+    state, exts = detect_state()
+    inst_ver = get_installed_version() or "not recorded"
+    pipes = _detect_discord_ipc_pipes()
+    lines = [
+        f"=== YTM-RPC Diagnostics ({datetime.datetime.now():%Y-%m-%d %H:%M:%S}) ===",
+        f"Setup version:      v{APP_VERSION}",
+        f"Installed bridge:   v{inst_ver}",
+        f"Install state:      {state}",
+        f"Detected browsers:  {', '.join(exts) if exts else 'None'}",
+        f"Bridge executable:  {'present' if os.path.isfile(os.path.join(INSTALL_DIR, 'ytm_bridge.exe')) else 'missing'}",
+        f"cloudflared.exe:    {'present' if os.path.isfile(os.path.join(INSTALL_DIR, 'cloudflared.exe')) else 'missing'}",
+        f"Discord IPC pipes:  {', '.join(pipes) if pipes else 'none detected (Discord closed?)'}",
+    ]
+    if installer_logs:
+        lines.append("\n--- Setup Log (last 20 lines) ---")
+        lines.extend(installer_logs[-20:])
+    if os.path.isfile(BRIDGE_LOG_FILE):
+        try:
+            with open(BRIDGE_LOG_FILE, "r", encoding="utf-8", errors="replace") as f:
+                tail = f.read().splitlines()[-max_bridge_lines:]
+            lines.append(f"\n--- ytm_bridge.log (last {len(tail)} lines) ---")
+            lines.extend(tail)
+        except OSError as e:
+            lines.append(f"\n--- ytm_bridge.log (unreadable: {e}) ---")
+    else:
+        lines.append("\n--- ytm_bridge.log (not created yet) ---")
+    return _redact_diagnostic_text("\n".join(lines))
+
+
 
 BG, CARD, BORDER = "#0e0e0e", "#161616", "#252525"
 FG, FG_DIM, FG_MED = "#e8e8e8", "#555", "#888"
@@ -696,13 +750,20 @@ class App(tk.Tk):
         log_hdr = tk.Frame(self, bg=BG); log_hdr.pack(fill="x", padx=24, pady=(6,0))
         tk.Label(log_hdr, text="Installation log", bg=BG, fg=FG_DIM,
                  font=(FONT, 8)).pack(side="left")
+        self._diag_btn = tk.Button(log_hdr, text="Copy diagnostics", bg=BG, fg=FG_DIM,
+                                   relief="flat", font=(FONT, 8), cursor="hand2",
+                                   command=self._copy_diagnostics, bd=0)
+        self._diag_btn.pack(side="right")
+        tk.Button(log_hdr, text="Bridge log", bg=BG, fg=FG_DIM, relief="flat",
+                  font=(FONT, 8), cursor="hand2", command=self._open_bridge_log, bd=0
+                  ).pack(side="right", padx=(8, 8))
         self._copy_btn = tk.Button(log_hdr, text="Copy log", bg=BG, fg=FG_DIM,
                                    relief="flat", font=(FONT, 8), cursor="hand2",
                                    command=self._copy_log, bd=0)
         self._copy_btn.pack(side="right")
         tk.Button(log_hdr, text="Show / Hide", bg=BG, fg=FG_DIM, relief="flat",
                   font=(FONT, 8), cursor="hand2", command=self._toggle_log, bd=0
-                  ).pack(side="right", padx=8)
+                  ).pack(side="right", padx=(0, 8))
         self._log_frame = tk.Frame(self, bg=BG)
         self._log_txt = tk.Text(self._log_frame, width=56, height=7,
                                 bg="#0a0a0a", fg="#555", font=("Consolas", 8),
@@ -1016,6 +1077,28 @@ class App(tk.Tk):
         self.clipboard_append("\n".join(self._log_lines))
         self._copy_btn.configure(text="Copied!")
         self.after(2000, lambda: self._copy_btn.configure(text="Copy log"))
+
+    def _copy_diagnostics(self):
+        diag = build_diagnostics_text(self._log_lines)
+        self.clipboard_clear()
+        self.clipboard_append(diag)
+        self._diag_btn.configure(text="Copied!")
+        self.after(2000, lambda: self._diag_btn.configure(text="Copy diagnostics"))
+
+    def _open_bridge_log(self):
+        if os.path.isfile(BRIDGE_LOG_FILE):
+            try:
+                os.startfile(BRIDGE_LOG_FILE)
+                return
+            except OSError:
+                pass
+        if os.path.isdir(INSTALL_DIR):
+            try:
+                os.startfile(INSTALL_DIR)
+                return
+            except OSError:
+                pass
+        messagebox.showinfo("Bridge Log", "No bridge log file found yet. Play a track on YouTube Music first.")
 
 if __name__ == "__main__":
     if "--uninstall-bridge" in sys.argv:

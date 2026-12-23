@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Rich Presence for YouTube Music",
   "short_name": "YTM Rich Presence",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "Display YouTube Music & YouTube playback on Discord Rich Presence with host-synced Listen Along and Watch Together.",
   "browser_specific_settings": {
     "gecko": {
@@ -39,6 +39,20 @@
       "48": "icons/icon48.png",
       "96": "icons/icon96.png",
       "128": "icons/icon128.png"
+    }
+  },
+  "commands": {
+    "play-pause": {
+      "description": "Play or pause YouTube Music"
+    },
+    "next-track": {
+      "description": "Skip to next track"
+    },
+    "prev-track": {
+      "description": "Go to previous track"
+    },
+    "toggle-rpc": {
+      "description": "Stop or resume Discord Rich Presence"
     }
   },
   "icons": {

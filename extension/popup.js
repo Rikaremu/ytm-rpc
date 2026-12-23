@@ -2,7 +2,7 @@ const _br = (typeof browser !== "undefined" ? browser : chrome);
 "use strict";
 
 const SAFE_ARTWORK_HOSTS = ["ytimg.com", "googleusercontent.com", "ggpht.com", "gstatic.com"];
-const MIN_BRIDGE_VERSION = "1.4.2";
+const MIN_BRIDGE_VERSION = "1.5.0";
 
 function isValidCustomTunnelUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return false;
@@ -141,6 +141,10 @@ let settings = {
   showSessionTimer: true,
   showPaused: false,
   showLyricsButton: false,
+  statusDisplayType: "details",
+  cleanTitles: false,
+  showHostReactions: true,
+  hostName: "",
   customTunnelEnabled: false,
   customTunnelUrl: "",
   customTunnelToken: "",
@@ -335,7 +339,32 @@ function sendRpcSettings() {
     showSessionTimer: settings.showSessionTimer !== false,
     showPaused: Boolean(settings.showPaused),
     showLyricsButton: Boolean(settings.showLyricsButton),
+    statusDisplayType: settings.statusDisplayType || "details",
+    cleanTitles: Boolean(settings.cleanTitles),
   });
+}
+
+function makeSegmentedRow(title, desc, value, options, onChange) {
+  const row = el("div", "setting-row");
+  const lbl = el("div", "setting-label");
+  lbl.appendChild(el("div", "setting-name", title));
+  lbl.appendChild(el("div", "setting-desc", desc));
+  const grp = el("div", "seg-group");
+  const btns = [];
+  for (const opt of options) {
+    const b = el("button", "seg-btn" + (opt.value === value ? " active" : ""), opt.label);
+    b.type = "button";
+    b.addEventListener("click", () => {
+      for (const other of btns) other.classList.remove("active");
+      b.classList.add("active");
+      onChange(opt.value);
+    });
+    btns.push(b);
+    grp.appendChild(b);
+  }
+  row.appendChild(lbl);
+  row.appendChild(grp);
+  return row;
 }
 
 function renderSettings() {
@@ -347,6 +376,17 @@ function renderSettings() {
 
   // Discord Status section
   panel.appendChild(el("div", "setting-section", "Discord Status"));
+  panel.appendChild(makeSegmentedRow(
+    "Sidebar Display",
+    "Shown next to 'Listening to' in Discord",
+    settings.statusDisplayType || "details",
+    [
+      { value: "details", label: "Song" },
+      { value: "state",   label: "Artist" },
+      { value: "name",    label: "App" },
+    ],
+    (v) => { settings.statusDisplayType = v; sendRpcSettings(); }
+  ));
   panel.appendChild(makeToggleRow(
     "Session Timer",
     "Show elapsed listening time on Discord",
@@ -355,9 +395,15 @@ function renderSettings() {
   ));
   panel.appendChild(makeToggleRow(
     "Show When Paused",
-    "Keep Discord card visible with Paused badge",
+    "Keep Paused badge on Discord (auto-hides after 10m)",
     Boolean(settings.showPaused),
     (v) => { settings.showPaused = v; sendRpcSettings(); }
+  ));
+  panel.appendChild(makeToggleRow(
+    "Clean Track Titles",
+    "Strip (Official Video) and upload tags on Discord",
+    Boolean(settings.cleanTitles),
+    (v) => { settings.cleanTitles = v; sendRpcSettings(); }
   ));
   panel.appendChild(makeToggleRow(
     "Search Lyrics Button",
@@ -381,6 +427,67 @@ function renderSettings() {
 
   // Sub-sections shown when Listen Along is enabled
   if (settings.listenAlong) {
+    // On-Screen Host Reactions toggle
+    const reactSec = el("div", "pw-settings");
+    const reactTop = el("div", "pw-toggle-row");
+    const reactLbl = el("div");
+    reactLbl.appendChild(el("div", "setting-name", "On-Screen Reactions"));
+    reactLbl.appendChild(el("div", "setting-desc", "Show friends' emoji reactions on YouTube Music"));
+    const reactTog = el("label", "toggle");
+    const reactCb = document.createElement("input");
+    reactCb.type = "checkbox";
+    reactCb.checked = settings.showHostReactions !== false;
+    reactCb.addEventListener("change", () => {
+      settings.showHostReactions = reactCb.checked;
+      _br.runtime.sendMessage({ type: "POPUP_SET_HOST_REACTIONS", value: settings.showHostReactions });
+    });
+    reactTog.appendChild(reactCb);
+    reactTog.appendChild(el("span", "slider"));
+    reactTop.appendChild(reactLbl);
+    reactTop.appendChild(reactTog);
+    reactSec.appendChild(reactTop);
+    panel.appendChild(reactSec);
+
+    // Optional Host Display Name
+    const hnSec = el("div", "pw-settings");
+    hnSec.appendChild(el("div", "setting-name", "Host Display Name"));
+    hnSec.appendChild(el("div", "setting-desc", "Optional name shown to listeners (leave blank for anonymous)"));
+    const hnRow = el("div", "pw-input-row");
+    const hnInput = document.createElement("input");
+    hnInput.type = "text";
+    hnInput.className = "pw-field";
+    hnInput.maxLength = 32;
+    hnInput.autocomplete = "off";
+    hnInput.placeholder = "e.g. Rika";
+    hnInput.value = settings.hostName || "";
+    const hnSave = el("button", "pw-save", "Save");
+    hnSave.type = "button";
+    const hnStatus = el(
+      "div",
+      "pw-status" + (settings.hostName ? " active" : ""),
+      settings.hostName ? ("Showing as: with " + settings.hostName) : "No display name set"
+    );
+    const applyHostName = () => {
+      const val = hnInput.value.trim().slice(0, 32);
+      settings.hostName = val;
+      _br.runtime.sendMessage({ type: "POPUP_SET_HOST_NAME", hostName: val });
+      if (val) {
+        hnStatus.className = "pw-status active";
+        hnStatus.textContent = "Saved! Showing as: with " + val;
+      } else {
+        hnStatus.className = "pw-status";
+        hnStatus.textContent = "Cleared (anonymous room)";
+      }
+    };
+    hnSave.addEventListener("click", applyHostName);
+    hnInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); applyHostName(); }
+    });
+    hnRow.appendChild(hnInput);
+    hnRow.appendChild(hnSave);
+    hnSec.appendChild(hnRow);
+    hnSec.appendChild(hnStatus);
+    panel.appendChild(hnSec);
     // Room Password
     const pwSec = el("div", "pw-settings");
     const pwTop = el("div", "pw-toggle-row");
@@ -580,12 +687,17 @@ function renderSettings() {
   panel.appendChild(el("div", "setting-section", "General"));
   panel.appendChild(makeToggleRow(
     "YouTube.com Support",
-    "Enable Rich Presence on regular YouTube videos",
+    "Show 'Watching' status on regular YouTube videos",
     Boolean(settings.youtubeEnabled),
     (v) => {
       settings.youtubeEnabled = v;
       _br.runtime.sendMessage({ type: "POPUP_SET_YOUTUBE", value: v });
     }
+  ));
+  panel.appendChild(el(
+    "div",
+    "setting-hint",
+    "Tip: You can bind Play/Pause, Skip & Toggle RPC hotkeys in your browser's extension shortcuts."
   ));
 
   const backBtn = el("button", "ctrl-btn ctrl-small", "\u2190 Back");
@@ -600,6 +712,22 @@ function renderSettings() {
 }
 
 // Render helpers
+function makeQuickListenAlongBtn() {
+  const on = Boolean(settings.listenAlong);
+  const btn = el("button", "ctrl-btn la-quick-btn" + (on ? " on" : ""));
+  btn.type = "button";
+  btn.title = on ? "Turn off Listen Along" : "Start Listen Along";
+  btn.setAttribute("aria-label", btn.title);
+  btn.appendChild(makeSVG("listen", 14));
+  btn.addEventListener("click", () => {
+    settings.listenAlong = !settings.listenAlong;
+    _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_ALONG", value: settings.listenAlong });
+    redraw();
+    setTimeout(poll, 450);
+  });
+  return btn;
+}
+
 function makeGearBtn() {
   const btn = el("button", "ctrl-btn ctrl-small gear-btn");
   btn.title = "Settings";
@@ -665,6 +793,7 @@ function renderEmpty(cleared) {
     ctrl.appendChild(btn);
   }
   ctrl.appendChild(el("div", "ctrl-spacer"));
+  if (bridgeConnected) ctrl.appendChild(makeQuickListenAlongBtn());
   ctrl.appendChild(makeGearBtn());
   root.appendChild(ctrl);
 }
@@ -690,6 +819,7 @@ function renderError() {
   retryBtn.addEventListener("click", () => retryBridgeConnection(retryBtn));
   ctrl.appendChild(retryBtn);
   ctrl.appendChild(el("div", "ctrl-spacer"));
+  if (bridgeConnected) ctrl.appendChild(makeQuickListenAlongBtn());
   ctrl.appendChild(makeGearBtn());
   root.appendChild(ctrl);
 }
@@ -791,6 +921,7 @@ function renderPlayer(state, cleared) {
     redraw();
   });
   ctrl.appendChild(btnRpc);
+  if (bridgeConnected) ctrl.appendChild(makeQuickListenAlongBtn());
   ctrl.appendChild(makeGearBtn());
   root.appendChild(ctrl);
 

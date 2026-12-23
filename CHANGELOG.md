@@ -1,4 +1,28 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-23 (v1.5.0 - Master/Slave Failover, Richer Discord Display, Host Reaction Toasts, Listen Along Polish & Shortcuts)
+
+### Added
+- **Sidebar Display Choice (`Song` / `Artist` / `App`):** Choose what Discord's member list shows next to `"Listening to"` (`StatusDisplayType.DETAILS`, `STATE`, or `NAME`).
+- **Album Name on Discord (`large_text`):** Automatically extracts album metadata from YouTube Music's MediaSession and displays it on the Discord card / artwork tooltip.
+- **Watching Status for YouTube.com:** Regular `youtube.com` videos now display as `Watching` (`ActivityType.WATCHING`) while YouTube Music stays `Listening` (`ActivityType.LISTENING`).
+- **Clean Track Titles Toggle (opt-in):** Conservatively strips trailing `(Official Video)`, `[Official Audio]`, `(Lyrics)`, `(Visualizer)`, `(HD)`, `(4K)` tags on Discord while preserving Remix/Live/Acoustic/Feat./Cover tags.
+- **Host On-Screen Reaction Toasts (toggleable):** When Listen Along is active, friends' emoji reactions float subtly in the corner of the host's YouTube Music tab via an isolated Shadow DOM overlay (can be toggled off anytime in Listen Along settings; also relayed to Slave browsers).
+- **Listen Along Page Polish:**
+  - Dynamic blurred album-art ambient backdrop behind the player card.
+  - One-click **Resync** button (`R`) next to Audio/Video & Volume controls.
+  - Optional **Host Display Name** (stored locally, shown as `with <Name>`, leave blank to stay anonymous).
+  - Keyboard shortcuts on the listener page (`M` mute, `V` video/audio toggle, `R` resync, `1–6` reactions).
+- **Popup Quick Listen Along Toggle:** One-click headphones toggle right on the main popup screen without opening Settings.
+- **Optional Browser Keyboard Shortcuts (`commands`):** Bind Play/Pause, Next, Previous, and Stop/Resume RPC in your browser's extension shortcut settings (zero extra permissions).
+- **Setup GUI Diagnostics (`installer.py`):** Added one-click **Bridge log** and **Copy diagnostics** (automatically redacts user paths, tokens, and passwords) to `ytm-rpc-setup.exe`.
+
+### Fixed
+- **Automatic Master-to-Slave Failover (`bridge/ytm_bridge.py`):** If the first browser (Master) closes while a second browser (Slave) is still open, the Slave bridge now detects Master's exit, binds `SYNC_PORT`, promotes itself to Master, and replays cached settings & active playback seamlessly.
+- **Background-Tab Listen Along Sync (`LISTENER_HTML`):** Moved `syncDriftNow()` from `requestAnimationFrame` (which browsers freeze at 0 FPS when tabs are hidden) to a lightweight `setInterval(1500ms)` so friends stay in sync while alt-tabbed.
+- **Paused Presence Idle Auto-Timeout:** When **Show When Paused** is enabled, paused Discord presence now automatically clears after 10 minutes idle instead of staying stuck overnight.
+- **YouTube Shorts Filtering:** When YouTube.com Support is enabled, `/shorts/` pages are cleanly ignored so scrolling Shorts doesn't spam Discord.
+- **Expanded HTTP 429 Matcher:** `_RATE_LIMIT_RE` now also matches `status_code=429` / `statusCode=429` log formats.
+
 ## Date: 2026-12-23 (v1.4.2.1 - Companion Hotfix: False 429 Match on cloudflared Checksum)
 
 ### Fixed

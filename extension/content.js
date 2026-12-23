@@ -19,6 +19,10 @@
     return window.location.hostname === "www.youtube.com";
   }
 
+  function isYoutubeShort() {
+    return isNormalYoutube() && window.location.pathname.startsWith("/shorts/");
+  }
+
   // Pick the actual main/miniplayer <video>, ignoring homepage hover-preview videos
   function getPrimaryVideo() {
     const preferred = document.querySelectorAll(
@@ -208,6 +212,7 @@
 
   function getState() {
     if (isNormalYoutube() && !isYoutubeEnabled) return { type: "EMPTY" };
+    if (isYoutubeShort()) return { type: "EMPTY" };
     if (isHostAdShowing()) return { type: "AD_PLAYING" };
 
     const video = getPrimaryVideo();
@@ -233,6 +238,7 @@
 
     let title = meta.title || "";
     let artist = meta.artist || "";
+    const album = (meta.album || "").trim();
 
     // On regular YouTube, artist is often empty. Try to get channel name.
     if (isNormalYoutube() && !artist) {
@@ -269,6 +275,7 @@
       type:               "STATE",
       title:              title,
       artist:             artist,
+      album:              album,
       artworkUrl,
       currentTime:        curTime,
       duration:           duration,
@@ -319,6 +326,7 @@
     const heartbeatDue = !state.paused && elapsedMs >= 60000;
     const sig = force || !lastSent || lastSent.type !== "STATE" ||
       lastSent.title !== state.title || lastSent.artist !== state.artist ||
+      lastSent.album !== state.album ||
       lastSent.paused !== state.paused ||
       lastSent.videoId !== state.videoId || lastSent.isLive !== state.isLive ||
       lastSent.playbackRate !== state.playbackRate ||
@@ -399,9 +407,58 @@
     }
   });
 
+  const ALLOWED_HOST_REACTIONS = new Set([
+    "\u2764\ufe0f", "\u{1F525}", "\u{1F3B5}", "\u{1F44F}", "\u{1F62D}", "\u{1F92F}",
+  ]);
+  let _reactShadow = null;
+
+  function ensureReactionStage() {
+    if (_reactShadow && _reactShadow.host && document.documentElement.contains(_reactShadow.host)) {
+      return _reactShadow.getElementById("stage");
+    }
+    const host = document.createElement("div");
+    host.id = "ytm-rpc-react-host";
+    host.style.cssText = "position:fixed;right:22px;bottom:92px;width:120px;height:220px;pointer-events:none;z-index:2147483646;overflow:visible;";
+    const shadow = host.attachShadow ? host.attachShadow({ mode: "closed" }) : host;
+    const style = document.createElement("style");
+    style.textContent =
+      "#stage{position:relative;width:100%;height:100%;pointer-events:none;overflow:visible;}" +
+      ".rf{position:absolute;bottom:0;font-size:26px;line-height:1;opacity:0;filter:drop-shadow(0 2px 6px rgba(0,0,0,.55));" +
+      "animation:ytmRpcFloat 1.85s ease-out forwards;will-change:transform,opacity;}" +
+      "@keyframes ytmRpcFloat{0%{transform:translateY(0) scale(.7);opacity:0}16%{opacity:1;transform:translateY(-22px) scale(1.1)}100%{transform:translateY(-190px) scale(.92);opacity:0}}";
+    const stage = document.createElement("div");
+    stage.id = "stage";
+    shadow.appendChild(style);
+    shadow.appendChild(stage);
+    document.documentElement.appendChild(host);
+    _reactShadow = host.attachShadow ? shadow : { host, getElementById: () => stage };
+    return stage;
+  }
+
+  function showHostReaction(emoji) {
+    if (!emoji || !ALLOWED_HOST_REACTIONS.has(emoji)) return;
+    if (document.hidden) return;
+    try {
+      const stage = ensureReactionStage();
+      if (!stage) return;
+      while (stage.childNodes.length >= 10) {
+        stage.removeChild(stage.firstChild);
+      }
+      const sp = document.createElement("span");
+      sp.className = "rf";
+      sp.textContent = emoji;
+      sp.style.left = (10 + Math.random() * 68).toFixed(1) + "%";
+      const cleanup = () => { if (sp.parentNode) sp.parentNode.removeChild(sp); };
+      sp.addEventListener("animationend", cleanup, { once: true });
+      setTimeout(cleanup, 2400);
+      stage.appendChild(sp);
+    } catch (_) {}
+  }
+
   _br.runtime.onMessage.addListener((msg, _s, sendResponse) => {
     if (msg.type === "GET_STATE") { sendResponse(getState()); return true; }
     if (msg.type === "RESUME")    { sendUpdate(true); }
+    if (msg.type === "HOST_REACTION") { showHostReaction(msg.emoji); return; }
     if (msg.type === "SETTINGS_UPDATED") {
       isYoutubeEnabled = msg.settings.youtubeEnabled;
       sendUpdate(true);

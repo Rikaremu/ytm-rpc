@@ -83,6 +83,7 @@ TUNNEL_URL_FILE     = os.path.join(_dir, "tunnel_url.txt")
 SESSION_FILE        = os.path.join(_dir, "session.json")
 IPC_TOKEN_FILE      = os.path.join(_dir, ".ipc_token")
 SESSION_RESET_SEC   = 300        # reset listened timer after > 5 minutes paused/stopped
+PAUSED_TIMEOUT_SEC  = 600        # auto-clear Show When Paused after 10 minutes idle
 MAX_NATIVE_MSG_BYTES = 1_048_576 # 1 MB cap per native-messaging frame
 MAX_WS_CLIENTS      = 100        # max concurrent Listen Along WebSocket clients
 
@@ -96,8 +97,11 @@ LISTENER_HTML = r"""<!DOCTYPE html>
 <title>Listen Along</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0d0d0d;color:#e0e0e0;min-height:100vh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;padding:16px;}
-.card{width:360px;max-width:100%;background:#141414;border:1px solid #222;border-radius:16px;overflow:hidden;box-shadow:0 12px 48px rgba(0,0,0,.7);position:relative;transition:width .25s ease;}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0d0d0d;color:#e0e0e0;min-height:100vh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;padding:16px;position:relative;overflow-x:hidden;}
+.bg-wrap{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:#0d0d0d;}
+#bg-art{width:100%;height:100%;object-fit:cover;filter:blur(52px) saturate(1.45) brightness(.42);transform:scale(1.22);opacity:0;transition:opacity .7s ease;}
+#bg-art.visible{opacity:1;}
+.card{width:360px;max-width:100%;background:rgba(20,20,20,.9);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08);border-radius:16px;overflow:hidden;box-shadow:0 12px 48px rgba(0,0,0,.72);position:relative;transition:width .25s ease;}
 .card.video-mode{width:min(860px,96vw);}
 .art-wrap{position:relative;height:200px;background:#111;overflow:hidden}
 .card.video-mode .art-wrap{display:none}
@@ -110,10 +114,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .pulse-ring.playing{animation:pulseGlow 2.4s ease-in-out infinite;}
 @keyframes pulseGlow{0%,100%{opacity:.35}50%{opacity:.95}}
 .body{padding:16px 18px 18px}
-.conn{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;border-radius:4px;margin-bottom:10px}
+.conn-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.conn{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;border-radius:4px}
 .conn.connected{background:#1a3320;color:#1db954}
 .conn.connecting{background:#1f1f1f;color:#555}
 .conn.error{background:#2a1111;color:#ed4245}
+.host-tag{display:none;font-size:11px;color:#9a9a9a;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:58%}
+.host-tag.show{display:block}
 .song{font-size:17px;font-weight:700;color:#fff;line-height:1.3;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .artist{font-size:12px;color:#999;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prog-bg{height:4px;border-radius:2px;background:#2a2a2a;margin-bottom:4px}
@@ -134,8 +141,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .btn-ghost{background:#1f1f1f;color:#ddd;border:1px solid #2d2d2d}
 .btn-ghost:hover{background:#292929;color:#fff}
 .btn-ghost.active{background:#2a1616;color:#ff6b6b;border-color:#4a2020}
-.toolbar{display:flex;align-items:center;gap:8px;margin-top:10px;}
-.toolbar .btn{margin-top:0;flex:1;padding:8px 10px;}
+.toolbar{display:flex;align-items:center;gap:6px;margin-top:10px;}
+.toolbar .btn{margin-top:0;flex:1;padding:8px 8px;}
+.resync-btn{flex:0 0 auto!important;width:auto!important;padding:8px 9px!important;font-size:11px;}
+.resync-btn.ok{background:#1a3320;color:#1db954;border-color:#264d31;}
+.shortcuts-hint{font-size:10px;color:#4a4a4a;text-align:center;}
 .vol-wrap{display:flex;align-items:center;gap:6px;background:#1b1b1b;border:1px solid #262626;border-radius:8px;padding:5px 9px;}
 .vol-btn{background:none;border:none;color:#ccc;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:2px;}
 .vol-btn:hover{color:#fff;}
@@ -184,6 +194,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 </style>
 </head>
 <body>
+<div class="bg-wrap" aria-hidden="true"><img id="bg-art" alt=""></div>
 <div class="react-stage" id="react-stage" aria-hidden="true"></div>
 <div class="card" id="card">
   <div class="join-overlay" id="join-overlay">
@@ -204,7 +215,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
   </div>
   <div class="yt-stage" id="yt-stage"><div id="yt-player"></div></div>
   <div class="body">
-    <div class="conn connecting" id="conn">Connecting&hellip;</div>
+    <div class="conn-row">
+      <div class="conn connecting" id="conn">Connecting&hellip;</div>
+      <div class="host-tag" id="host-tag"></div>
+    </div>
     <div class="song" id="song">Waiting for host&hellip;</div>
     <div class="artist" id="artist">&mdash;</div>
     <div class="prog-bg"><div class="prog-fill" id="pfill"></div></div>
@@ -212,8 +226,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
     <div class="sync-status" id="sync">Tap Join Stream to listen</div>
     <div class="dbg" id="dbg">events: 0 &middot; drift: &mdash;</div>
     <div class="toolbar">
-      <button id="mode-btn" class="btn btn-ghost" title="Switch between compact audio card and 16:9 video">Watch Video</button>
-      <div class="vol-wrap" title="Local volume">
+      <button id="mode-btn" class="btn btn-ghost" title="Switch between compact audio card and 16:9 video (V)">Watch Video</button>
+      <button id="resync-btn" class="btn btn-ghost resync-btn" title="Force resync to host (R)">Resync</button>
+      <div class="vol-wrap" title="Local volume (M to mute)">
         <button id="vol-btn" class="vol-btn" aria-label="Toggle mute"></button>
         <input id="vol-slider" class="vol-slider" type="range" min="0" max="100" value="100">
       </div>
@@ -238,6 +253,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
   <a href="https://github.com/Rikaremu/ytm-rpc" target="_blank" rel="noopener noreferrer" title="YTM-RPC on GitHub" aria-label="GitHub"><svg viewBox="0 0 24 24"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg><span>GitHub</span></a>
   <a href="https://buymeacoffee.com/rikarem" target="_blank" rel="noopener noreferrer" title="Support on Buy Me a Coffee" aria-label="Buy Me a Coffee"><svg viewBox="0 0 24 24"><path d="M18.5 5H4a1 1 0 0 0-1 1v7a6 6 0 0 0 6 6h4a6 6 0 0 0 5.65-4H19a3.5 3.5 0 0 0 0-7h-.5V6a1 1 0 0 0-1-1zm.5 8h-.1a6.1 6.1 0 0 0 .1-1V9.5h.5a1.5 1.5 0 0 1 0 3.5H19zM5 20h12a1 1 0 0 1 0 2H5a1 1 0 0 1 0-2z"/></svg><span>Coffee</span></a>
 </div>
+<div class="shortcuts-hint">Keys: M mute &middot; V video &middot; R resync &middot; 1&ndash;6 react</div>
 <script>
 var player=null,playerReady=false,currentVid=null,pendingState=null,evtCount=0;
 var localCur=0,localDur=0,localPaused=true,localLive=false,localSource='ytmusic',hostRate=1,localTs=performance.now(),joined=false;
@@ -245,7 +261,30 @@ var hostBehindLive=0,hostDvrWindow=0,liveEdgeBase=null,liveEdgeTs=0,liveCalibrat
 var pendingBufferSync=false,lastSeekAt=0,activeRate=1,embedFailed=false;
 var videoMode=false,userModeChoice=null,savedVol=100,isMuted=false;
 var authRequired=false,authed=true,wantsJoin=false,sessionPw='';
-var lastReactSent=0,lastQueueSig='',wsConnected=false,listenerCount=0;
+var lastReactSent=0,lastQueueSig='',wsConnected=false,listenerCount=0,hostName='';
+
+function renderHostName(){
+  var tag=qs('#host-tag');
+  if(hostName){
+    if(tag){tag.textContent='with '+hostName;tag.className='host-tag show';}
+    document.title='Listen Along \u00b7 '+hostName;
+  } else {
+    if(tag){tag.textContent='';tag.className='host-tag';}
+    document.title='Listen Along';
+  }
+}
+
+function updateBgArt(url){
+  var bg=qs('#bg-art');
+  if(!bg)return;
+  if(url&&url.indexOf('https://')===0){
+    if(bg.getAttribute('src')!==url){bg.setAttribute('src',url);}
+    bg.className='visible';
+  } else {
+    bg.className='';
+    bg.removeAttribute('src');
+  }
+}
 
 function renderConnBadge(){
   if(!connEl)return;
@@ -278,6 +317,7 @@ var ICO={
   music:'M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z',
   lock:'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
   video:'M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z',
+  sync:'M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
   volHigh:'M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
   volLow:'M18.5 12A4.5 4.5 0 0 0 16 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z',
   volMute:'M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z'
@@ -341,6 +381,37 @@ function toggleMute(){
 }
 setVideoMode(false,false);
 applyVolume();
+setBtnWithIcon(qs('#resync-btn'),'sync','Resync',13);
+
+function resyncNow(){
+  var btn=qs('#resync-btn');
+  if(!joined||!playerReady||embedFailed||!currentVid)return;
+  lastSeekAt=performance.now();
+  setRateSafe(resolveTargetRate(hostRate));
+  if(localPaused){
+    try{player.pauseVideo();}catch(_){}
+  } else if(checkAutoLive()||localLive){
+    var edge=getLiveEdge();
+    var behind=getHostBehindLive();
+    if(edge!==null){
+      var dest=behind<LIVE_EDGE_TOL_SEC?edge:Math.max(0,edge-behind+SEEK_LEAD_SEC*hostRate);
+      try{player.seekTo(dest,true);player.playVideo();}catch(_){}
+    } else {
+      try{player.playVideo();}catch(_){}
+    }
+  } else {
+    var target=Math.min(getHostTime()+SEEK_LEAD_SEC*hostRate,localDur>0?localDur:getHostTime()+SEEK_LEAD_SEC*hostRate);
+    try{player.seekTo(target,true);player.playVideo();}catch(_){}
+  }
+  if(btn){
+    btn.classList.add('ok');
+    setBtnWithIcon(btn,'sync','Synced',13);
+    setTimeout(function(){
+      btn.classList.remove('ok');
+      setBtnWithIcon(btn,'sync','Resync',13);
+    },1200);
+  }
+}
 
 function fmt(s){
   s=Math.max(0,Math.floor(s||0));
@@ -705,6 +776,7 @@ function clearPlaybackForLock(reason){
   qs('#sync').className='sync-status paused';
   qs('#pulse').className='pulse-ring';
   var a=qs('#art');a.removeAttribute('src');a.style.display='none';qs('#art-ph').style.display='flex';
+  updateBgArt(null);
   var ol=qs('#open-link');ol.href='https://music.youtube.com';ol.textContent='Open in YouTube Music \u2197';
   renderUpNext([]);
   updateMediaSession('','',null,true);
@@ -763,8 +835,9 @@ function updateUI(state){
   else{ol.href='https://music.youtube.com';}
   ol.textContent=(localSource==='youtube'?'Open in YouTube \u2197':'Open in YouTube Music \u2197');
   var a=qs('#art');
-  if(state.artworkUrl&&state.artworkUrl.indexOf('https://')===0){a.src=state.artworkUrl;a.style.display='block';qs('#art-ph').style.display='none';}
-  else{a.removeAttribute('src');a.style.display='none';qs('#art-ph').style.display='flex';}
+  if(state.artworkUrl&&state.artworkUrl.indexOf('https://')===0){a.src=state.artworkUrl;a.style.display='block';qs('#art-ph').style.display='none';updateBgArt(state.artworkUrl);}
+  else{a.removeAttribute('src');a.style.display='none';qs('#art-ph').style.display='flex';updateBgArt(null);}
+  if(typeof state.hostName==='string'){hostName=state.hostName;renderHostName();}
   renderUpNext(state.upNext);
   if(typeof state.listeners==='number'){listenerCount=state.listeners;renderConnBadge();}
   updateMediaSession(title,artist,state.artworkUrl,localPaused);
@@ -818,7 +891,7 @@ function applyState(state){
   }
 }
 
-var lastUiAt=0,lastSyncAt=0;
+var lastUiAt=0;
 function renderProgressFrame(){
   if(localLive){
     renderLiveProgress();
@@ -828,13 +901,14 @@ function renderProgressFrame(){
     qs('#tcur').textContent=fmt(t);
   }
 }
+// Keep drift sync running on setInterval so background/minimized tabs stay in sync (rAF pauses when hidden)
+setInterval(syncDriftNow,1500);
 (function tick(now){
   if(!document.hidden&&now-lastUiAt>=250){
     lastUiAt=now;
     renderProgressFrame();
     updateDebugReadout();
   }
-  if(now-lastSyncAt>=1000){lastSyncAt=now;syncDriftNow();}
   requestAnimationFrame(tick);
 })(0);
 
@@ -848,6 +922,11 @@ function connect(){
     if(state.type==='LISTENERS'&&typeof state.count==='number'){
       listenerCount=state.count;
       renderConnBadge();
+      return;
+    }
+    if(state.type==='HOST_INFO'&&typeof state.hostName==='string'){
+      hostName=state.hostName;
+      renderHostName();
       return;
     }
     if(state.type==='AUTH_REQUIRED'){
@@ -904,6 +983,7 @@ function connect(){
       setRateSafe(1);
       renderLiveProgress();
       renderUpNext([]);
+      updateBgArt(null);
       updateMediaSession('','',null,true);
       qs('#song').textContent='Host stopped playing';qs('#artist').textContent='\u2014';
       qs('#join-song').textContent='Waiting for stream\u2026';qs('#join-artist').textContent='';
@@ -917,16 +997,31 @@ function connect(){
   ws.onerror=function(){};
   ws.onclose=function(){wsConnected=false;connEl.textContent='Reconnecting\u2026';connEl.className='conn error';setTimeout(connect,2000);};
 }
-var joinBtn=qs('#join-btn'),modeBtn=qs('#mode-btn'),volBtn=qs('#vol-btn'),volSlider=qs('#vol-slider'),pwInput=qs('#pw-input');
+var joinBtn=qs('#join-btn'),modeBtn=qs('#mode-btn'),resyncBtn=qs('#resync-btn'),volBtn=qs('#vol-btn'),volSlider=qs('#vol-slider'),pwInput=qs('#pw-input');
 if(joinBtn)joinBtn.addEventListener('click',joinStream);
 if(pwInput)pwInput.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();joinStream();}});
 if(modeBtn)modeBtn.addEventListener('click',toggleVideoMode);
+if(resyncBtn)resyncBtn.addEventListener('click',resyncNow);
 if(volBtn)volBtn.addEventListener('click',toggleMute);
 if(volSlider)volSlider.addEventListener('input',function(){onVolumeChange(this.value);});
 var reactBtns=document.querySelectorAll('.react-btn');
 for(var ri=0;ri<reactBtns.length;ri++){
   (function(b){b.addEventListener('click',function(){sendReaction(b.getAttribute('data-emoji')||'');});})(reactBtns[ri]);
 }
+document.addEventListener('keydown',function(ev){
+  if(ev.ctrlKey||ev.metaKey||ev.altKey)return;
+  var tag=(ev.target&&ev.target.tagName)||'';
+  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
+  if(!joined)return;
+  var k=(ev.key||'').toLowerCase();
+  if(k==='m'){ev.preventDefault();toggleMute();}
+  else if(k==='v'){ev.preventDefault();toggleVideoMode();}
+  else if(k==='r'){ev.preventDefault();resyncNow();}
+  else if(k>='1'&&k<='6'){
+    var idx=parseInt(k,10)-1;
+    if(reactBtns[idx]){ev.preventDefault();sendReaction(reactBtns[idx].getAttribute('data-emoji')||'');}
+  }
+});
 var qToggle=qs('#queue-toggle');
 if(qToggle)qToggle.addEventListener('click',function(){
   var box=qs('#queue-box'),arr=qs('#queue-arrow');
@@ -1112,6 +1207,33 @@ def _clean_tunnel_token(raw) -> str:
     return _CTRL_CHARS_RE.sub("", raw).strip()[:1024]
 
 
+def _clean_host_name(raw) -> str:
+    """Sanitize optional Listen Along host display name (plain text, max 32 chars)."""
+    if not isinstance(raw, str):
+        return ""
+    return _CTRL_CHARS_RE.sub("", raw).strip()[:32]
+
+
+_CLEAN_TITLE_TAG_RE = re.compile(
+    r"(?:\s*[\(\[]\s*(?:"
+    r"official\s+(?:music\s+|lyric\s+|audio\s+|hd\s+|4k\s+)?(?:video|audio|visualizer|mv|m/v)"
+    r"|music\s+video|lyric\s+video|lyrics?|audio|visualizer|hd|4k|m/v|mv"
+    r")\s*[\)\]]"
+    r"|\s*\|\s*official\s+(?:music\s+)?(?:video|audio|visualizer|mv|m/v)"
+    r")+\s*$",
+    re.IGNORECASE,
+)
+
+
+def _clean_track_title(title: str) -> str:
+    """Conservatively strip trailing upload tags like (Official Video) / [Official Audio].
+    Preserves Remix, Live, Acoustic, Feat., Cover, Slowed, Instrumental, etc."""
+    if not title:
+        return title
+    cleaned = _CLEAN_TITLE_TAG_RE.sub("", title).strip()
+    return cleaned if cleaned else title
+
+
 # WebSocket + HTTP Sync Server
 
 AUTH_MAX_ATTEMPTS = 5
@@ -1142,7 +1264,18 @@ class SyncServer:
         self._state_mono: float = 0.0
         self._loop: asyncio.AbstractEventLoop | None = None
         self.on_listeners_changed = None
+        self.on_reaction = None
+        self.host_name: str = ""
         self._notify_timer: threading.Timer | None = None
+
+    def set_host_name(self, name: str):
+        cleaned = _clean_host_name(name)
+        if cleaned == self.host_name:
+            return
+        self.host_name = cleaned
+        if self._loop and not self._loop.is_closed():
+            payload = json.dumps({"type": "HOST_INFO", "hostName": self.host_name}, ensure_ascii=False)
+            asyncio.run_coroutine_threadsafe(self._broadcast_async(payload), self._loop)
 
     @property
     def listener_count(self) -> int:
@@ -1283,6 +1416,7 @@ class SyncServer:
             return st
         snap = dict(st)
         snap["listeners"] = self.listener_count
+        snap["hostName"] = self.host_name
         if snap.get("isLive"):
             snap["currentTime"] = 0
             snap["duration"] = 0
@@ -1381,6 +1515,12 @@ class SyncServer:
                     last_react_mono = now_m
                     react_times.append(now_m)
                     await self._broadcast_async(json.dumps({"type": "REACT", "emoji": emoji}, ensure_ascii=False))
+                    cb = self.on_reaction
+                    if cb:
+                        try:
+                            cb(emoji)
+                        except Exception:
+                            pass
                     continue
                 if mtype != "AUTH":
                     continue
@@ -1669,7 +1809,7 @@ def _is_valid_tunnel_url(url: str) -> bool:
 
 
 _RATE_LIMIT_RE = re.compile(
-    r"too\s+many\s+requests|(?:status(?:\s+code)?|http(?:/\d(?:\.\d)?)?)\s*[:=]?\s*429\b|\b429\s+too\s+many",
+    r"too\s+many\s+requests|(?:status(?:[_\s]?code)?|http(?:/\d(?:\.\d)?)?)\s*[:=]?\s*429\b|\b429\s+too\s+many",
     re.IGNORECASE,
 )
 
@@ -1918,10 +2058,14 @@ _listen_along_enabled: bool = False
 _custom_tunnel_enabled: bool = False
 _custom_tunnel_url: str = ""
 _custom_tunnel_token: str = ""
+_host_name: str = ""
+_ALLOWED_STATUS_DISPLAY = ("details", "state", "name")
 _rpc_settings: dict = {
     "showSessionTimer": True,
     "showPaused": False,
     "showLyricsButton": False,
+    "statusDisplayType": "details",
+    "cleanTitles": False,
 }
 
 
@@ -1948,6 +2092,9 @@ class DiscordRPC:
         self._stopped_at: float | None = None
         self._last_save_mono: float = 0.0
         self._has_active_presence: bool = False
+        self._paused_since_mono: float | None = None
+        self._paused_timed_out: bool = False
+        self._last_track_sig: str = ""
         self._live_vid: str | None = None
         self._live_started_at: float | None = None
         self._live_edge_base: float | None = None
@@ -2100,6 +2247,19 @@ class DiscordRPC:
         with self._lock:
             return self._has_active_presence
 
+    def check_paused_timeout(self):
+        """Auto-clear 'Show When Paused' Discord presence after PAUSED_TIMEOUT_SEC idle."""
+        with self._lock:
+            if (
+                self._has_active_presence
+                and self._paused_since_mono is not None
+                and _rpc_settings.get("showPaused", False)
+                and (time.monotonic() - self._paused_since_mono) >= PAUSED_TIMEOUT_SEC
+            ):
+                self._paused_timed_out = True
+                log.info(f"Paused presence timed out after {PAUSED_TIMEOUT_SEC}s idle — hiding Discord card")
+                self._clear_discord_only()
+
     def _set_connected(self, state: bool):
         prev = self.connected
         self.connected = state
@@ -2165,6 +2325,7 @@ class DiscordRPC:
 
             title        = _clean_text(data.get("title"), 128) or "Unknown Song"
             artist       = _clean_text(data.get("artist"), 128)
+            album        = _clean_text(data.get("album"), 128)
             artwork      = _is_safe_artwork_url(data.get("artworkUrl"))
             song_url     = str(data.get("songUrl") or "https://music.youtube.com")
             vid          = _validate_video_id(data.get("videoId")) or _extract_video_id(song_url)
@@ -2207,6 +2368,18 @@ class DiscordRPC:
 
             self._sync_listened_clock(paused)
 
+            track_sig = f"{vid or ''}|{title}|{artist}"
+            if track_sig != self._last_track_sig:
+                self._last_track_sig = track_sig
+                self._paused_since_mono = time.monotonic() if paused else None
+                self._paused_timed_out = False
+            elif paused:
+                if self._paused_since_mono is None:
+                    self._paused_since_mono = time.monotonic()
+            else:
+                self._paused_since_mono = None
+                self._paused_timed_out = False
+
             # Broadcast high-precision float currentTime, playbackRate & live/DVR state
             # (even when paused so listeners stay connected and see "Host paused")
             up_next = _clean_up_next(data.get("upNext"))
@@ -2227,12 +2400,22 @@ class DiscordRPC:
                     "source":       source,
                     "songUrl":      clean_url,
                     "upNext":       up_next,
+                    "hostName":     _sync_server.host_name,
                 })
 
             # Auto-hide Discord card while paused unless user opted into Show When Paused
-            if paused and not _rpc_settings.get("showPaused", False):
-                self._clear_discord_only()
-                return
+            # (and honor the 10-minute idle timeout even when Show When Paused is enabled)
+            if paused:
+                if not _rpc_settings.get("showPaused", False):
+                    self._clear_discord_only()
+                    return
+                if self._paused_timed_out or (
+                    self._paused_since_mono is not None
+                    and (time.monotonic() - self._paused_since_mono) >= PAUSED_TIMEOUT_SEC
+                ):
+                    self._paused_timed_out = True
+                    self._clear_discord_only()
+                    return
 
             if not self._ensure():
                 return
@@ -2251,8 +2434,19 @@ class DiscordRPC:
                         start = int(now - cur_float)
                         end   = int(now - cur_float + dur)
 
-                large_image  = artwork if artwork else "ytmusic_logo"
-                listened_str = _format_listened(self._current_listened_seconds())
+                display_title = _clean_track_title(title) if _rpc_settings.get("cleanTitles", False) else title
+                large_image   = artwork if artwork else "ytmusic_logo"
+                default_app   = "YouTube" if source == "youtube" else "YouTube Music"
+                large_text    = (album or default_app)[:128].ljust(2)
+                listened_str  = _format_listened(self._current_listened_seconds())
+
+                disp_pref = _rpc_settings.get("statusDisplayType", "details")
+                if disp_pref == "state":
+                    status_disp = StatusDisplayType.STATE
+                elif disp_pref == "name":
+                    status_disp = StatusDisplayType.NAME
+                else:
+                    status_disp = StatusDisplayType.DETAILS
 
                 state_parts = []
                 if paused:
@@ -2262,7 +2456,11 @@ class DiscordRPC:
                         state_parts.append(f"\u23ea -{_format_listened(behind_live)} LIVE")
                     else:
                         state_parts.append("\U0001f534 LIVE")
-                state_parts.append(f"by {artist}" if artist else "YouTube Music")
+                if artist:
+                    # Drop 'by ' when sidebar displays STATE directly ('Listening to Artist')
+                    state_parts.append(artist if status_disp == StatusDisplayType.STATE else f"by {artist}")
+                else:
+                    state_parts.append(default_app)
                 if abs(rate - 1.0) >= 0.01:
                     state_parts.append(f"{rate:g}x")
                 if _rpc_settings.get("showSessionTimer", True):
@@ -2281,19 +2479,22 @@ class DiscordRPC:
                 buttons = [{"label": open_lbl, "url": clean_url}]
                 if _tunnel_url and _listen_along_enabled:
                     buttons.append({"label": "\U0001f3a7 Listen Along", "url": _tunnel_url})
-                elif _rpc_settings.get("showLyricsButton", False) and not is_live and title:
-                    q = quote_plus(f"{title} {artist}".strip() if artist else title)
+                elif _rpc_settings.get("showLyricsButton", False) and not is_live and display_title:
+                    q = quote_plus(f"{display_title} {artist}".strip() if artist else display_title)
                     lyrics_url = f"https://genius.com/search?q={q}"[:256]
                     buttons.append({"label": "\U0001f50d Search Lyrics", "url": lyrics_url})
 
+                act_type = ActivityType.WATCHING if source == "youtube" else ActivityType.LISTENING
+
                 kwargs = dict(
-                    details             = title[:128].ljust(2),
+                    details             = display_title[:128].ljust(2),
                     details_url         = clean_url[:256],
                     state               = state_str[:128].ljust(2),
                     large_image         = large_image,
+                    large_text          = large_text,
                     large_url           = clean_url[:256],
-                    activity_type       = ActivityType.LISTENING,
-                    status_display_type = StatusDisplayType.DETAILS,
+                    activity_type       = act_type,
+                    status_display_type = status_disp,
                     buttons             = buttons,
                 )
                 if start:
@@ -2321,6 +2522,9 @@ class DiscordRPC:
     def _do_clear(self):
         self._last_data = {}
         self._last_data_mono = 0.0
+        self._paused_since_mono = None
+        self._paused_timed_out = False
+        self._last_track_sig = ""
         self._sync_listened_clock(paused=True)
         if _sync_server is not None:
             _sync_server.broadcast({"type": "CLEAR"})
@@ -2348,7 +2552,9 @@ _ALLOWED_UDP_MSG_TYPES = {
     "SET_PASSWORD",
     "SET_RPC_SETTINGS",
     "SET_TUNNEL_CONFIG",
+    "SET_HOST_NAME",
     "GET_STATUS",
+    "REACTION",
 }
 
 
@@ -2394,6 +2600,7 @@ def _parse_verified_udp_packet(raw_bytes: bytes, addr, expected_token: str) -> d
 
 def main():
     global _sync_server, _tunnel_url, _tunnel_status, _tunnel_error, _listen_along_enabled, _tunnel_starting
+    global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token, _host_name
     _listen_along_enabled = False
     _tunnel_status = "off"
     _tunnel_error = None
@@ -2407,19 +2614,26 @@ def main():
         send_message({"type": "ERROR", "message": msg})
         sys.exit(1)
 
-    # Determine Master/Slave via localhost UDP port bind
-    udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     is_master = False
-    try:
-        udp_sock.bind(("127.0.0.1", SYNC_PORT))
-        is_master = True
-    except OSError:
-        is_master = False
-        udp_sock.close()
-
+    udp_sock = None
     rpc = None
     stop_event = threading.Event()
     ipc_token = ""
+    promote_lock = threading.Lock()
+    slave_cb_ports: dict[int, float] = {}
+    slave_cb_lock = threading.Lock()
+    slave_cb_sock = None
+    slave_cb_port = 0
+    slave_was_playing = False
+    slave_cache: dict = {
+        "rpc_settings": None,
+        "password": None,
+        "tunnel_config": None,
+        "host_name": None,
+        "listen_along": None,
+        "last_update": None,
+    }
+
     def build_status_payload(msg_type: str = "STATUS") -> dict:
         if not is_master:
             return {"type": msg_type, "master": False}
@@ -2441,11 +2655,44 @@ def main():
         except Exception:
             pass
 
-    if is_master:
-        log.info(f"Bridge starting as MASTER (client_id={CLIENT_ID})")
+    def _relay_reaction_to_slaves(emoji: str):
+        now_m = time.monotonic()
+        with slave_cb_lock:
+            stale = [p for p, ts in slave_cb_ports.items() if (now_m - ts) > 300.0]
+            for p in stale:
+                slave_cb_ports.pop(p, None)
+            ports = list(slave_cb_ports.keys())
+        if not ports or not ipc_token:
+            return
+        payload = json.dumps({"token": ipc_token, "msg": {"type": "REACTION", "emoji": emoji}}, ensure_ascii=False).encode("utf-8")
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            for p in ports:
+                try:
+                    s.sendto(payload, ("127.0.0.1", p))
+                except Exception:
+                    pass
+        finally:
+            s.close()
+
+    def _start_master_services(bound_sock: socket.socket, replay_cache: bool = False):
+        nonlocal is_master, udp_sock, rpc, ipc_token, slave_cb_sock, slave_cb_port
+        global _sync_server
+        udp_sock = bound_sock
+        is_master = True
+        if slave_cb_sock is not None:
+            try:
+                slave_cb_sock.close()
+            except Exception:
+                pass
+            slave_cb_sock = None
+            slave_cb_port = 0
+
         ipc_token = secrets.token_hex(32)
         _write_ipc_token(ipc_token)
         _sync_server = SyncServer(SYNC_PORT)
+        if _host_name:
+            _sync_server.host_name = _host_name
         _sync_server.start()
         rpc = DiscordRPC(CLIENT_ID)
         rpc.on_status_change = push_status
@@ -2456,14 +2703,26 @@ def main():
                 rpc.update(broadcast=False)
         _sync_server.on_listeners_changed = _on_listeners_changed
 
+        def _on_reaction(emoji: str):
+            try:
+                send_message({"type": "REACTION", "emoji": emoji})
+            except Exception:
+                pass
+            _relay_reaction_to_slaves(emoji)
+        _sync_server.on_reaction = _on_reaction
+
         def udp_listener():
-            while True:
+            while not stop_event.is_set():
                 try:
                     data, addr = udp_sock.recvfrom(65535)
                     msg = _parse_verified_udp_packet(data, addr, ipc_token)
                     if msg is None:
                         log.warning(f"Ignored unauthenticated/invalid UDP packet from {addr}")
                         continue
+                    rport = msg.get("replyPort")
+                    if isinstance(rport, int) and 1024 <= rport <= 65535:
+                        with slave_cb_lock:
+                            slave_cb_ports[rport] = time.monotonic()
                     if msg.get("type") == "GET_STATUS":
                         reply = json.dumps(build_status_payload("STATUS"), ensure_ascii=False).encode("utf-8")
                         try:
@@ -2472,51 +2731,14 @@ def main():
                             pass
                         continue
                     handle_msg(msg)
+                except OSError:
+                    if stop_event.is_set():
+                        break
                 except Exception as e:
                     log.error(f"UDP error: {e}")
         threading.Thread(target=udp_listener, daemon=True, name="UDP-Slave-Listener").start()
-    else:
-        log.info("Bridge starting as SLAVE (forwarding to Master)")
 
-    def query_master_status(msg_type: str = "STATUS") -> dict:
-        fallback = {"type": msg_type, "master": False}
-        try:
-            tok = _read_ipc_token()
-            if not tok:
-                return fallback
-            envelope = {"token": tok, "msg": {"type": "GET_STATUS"}}
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.settimeout(0.6)
-            try:
-                s.sendto(json.dumps(envelope).encode("utf-8"), ("127.0.0.1", SYNC_PORT))
-                raw_reply, _ = s.recvfrom(8192)
-                st = json.loads(raw_reply.decode("utf-8"))
-                if isinstance(st, dict):
-                    st["type"] = msg_type
-                    st["master"] = False
-                    return st
-            finally:
-                s.close()
-        except Exception as e:
-            log.debug(f"Could not query master status: {e}")
-        return fallback
-
-    ready_payload = {"type": "READY", "version": "1.4.2.1", "tunnelUrl": None, "master": is_master}
-    if is_master:
-        ready_payload.update({
-            "discordConnected": None,  # reconnect_loop checks immediately and pushes STATUS
-            "tunnelStatus": "off",
-            "tunnelError": None,
-            "listenerCount": 0,
-        })
-    else:
-        st = query_master_status("READY")
-        for k in ("discordConnected", "tunnelStatus", "tunnelUrl", "tunnelError", "listenerCount"):
-            if k in st:
-                ready_payload[k] = st[k]
-    send_message(ready_payload)
-    if is_master and rpc is not None:
-        def _initial_discord_check():
+        def _discord_ipc_loop():
             if not rpc.connected:
                 if rpc.connect():
                     rpc.update(broadcast=False)
@@ -2527,7 +2749,97 @@ def main():
                     log.info("Reconnect attempt...")
                     if rpc.connect():
                         rpc.update(broadcast=False)
-        threading.Thread(target=_initial_discord_check, daemon=True, name="Discord-IPC").start()
+                else:
+                    rpc.check_paused_timeout()
+        threading.Thread(target=_discord_ipc_loop, daemon=True, name="Discord-IPC").start()
+
+        if replay_cache:
+            log.info("Promoted from SLAVE to MASTER — replaying cached settings & state")
+            if slave_cache["rpc_settings"] is not None:
+                handle_msg(slave_cache["rpc_settings"])
+            if slave_cache["password"] is not None:
+                handle_msg(slave_cache["password"])
+            if slave_cache["host_name"] is not None:
+                handle_msg(slave_cache["host_name"])
+            if slave_cache["tunnel_config"] is not None:
+                handle_msg(slave_cache["tunnel_config"])
+            if slave_cache["listen_along"] is True:
+                handle_msg({"type": "TUNNEL_ON"})
+            elif slave_cache["listen_along"] is False:
+                handle_msg({"type": "TUNNEL_OFF"})
+            if slave_cache["last_update"] is not None:
+                handle_msg({"type": "UPDATE", "data": slave_cache["last_update"]})
+            push_status()
+
+    def _try_promote_to_master() -> bool:
+        """If the previous Master browser exited, bind SYNC_PORT and take over cleanly."""
+        if is_master or stop_event.is_set():
+            return False
+        with promote_lock:
+            if is_master or stop_event.is_set():
+                return False
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                s.bind(("127.0.0.1", SYNC_PORT))
+            except OSError:
+                s.close()
+                return False
+            _start_master_services(s, replay_cache=True)
+            return True
+
+    def _start_slave_callback_listener():
+        nonlocal slave_cb_sock, slave_cb_port
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(("127.0.0.1", 0))
+            slave_cb_sock = s
+            slave_cb_port = s.getsockname()[1]
+        except OSError:
+            slave_cb_sock = None
+            slave_cb_port = 0
+            return
+
+        def _cb_loop():
+            while not is_master and not stop_event.is_set():
+                try:
+                    data, addr = s.recvfrom(8192)
+                    tok = _read_ipc_token()
+                    msg = _parse_verified_udp_packet(data, addr, tok)
+                    if msg and msg.get("type") == "REACTION":
+                        emoji = msg.get("emoji")
+                        if emoji in ALLOWED_REACTIONS:
+                            send_message({"type": "REACTION", "emoji": emoji})
+                except OSError:
+                    break
+                except Exception:
+                    pass
+        threading.Thread(target=_cb_loop, daemon=True, name="UDP-Slave-Callback").start()
+
+    def query_master_status(msg_type: str = "STATUS") -> tuple[dict, bool]:
+        fallback = {"type": msg_type, "master": False}
+        try:
+            tok = _read_ipc_token()
+            if not tok:
+                return fallback, False
+            inner = {"type": "GET_STATUS"}
+            if slave_cb_port:
+                inner["replyPort"] = slave_cb_port
+            envelope = {"token": tok, "msg": inner}
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.settimeout(0.6)
+            try:
+                s.sendto(json.dumps(envelope).encode("utf-8"), ("127.0.0.1", SYNC_PORT))
+                raw_reply, _ = s.recvfrom(8192)
+                st = json.loads(raw_reply.decode("utf-8"))
+                if isinstance(st, dict):
+                    st["type"] = msg_type
+                    st["master"] = False
+                    return st, True
+            finally:
+                s.close()
+        except Exception as e:
+            log.debug(f"Could not query master status: {e}")
+        return fallback, False
 
     def start_tunnel():
         global _tunnel_url, _tunnel_status, _tunnel_error, _tunnel_starting
@@ -2581,40 +2893,9 @@ def main():
             with _tunnel_lock:
                 _tunnel_starting = False
 
-    slave_was_playing = False
-
-    def forward_to_master(msg_obj):
-        try:
-            tok = _read_ipc_token()
-            if tok:
-                envelope = {"token": tok, "msg": msg_obj}
-                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                s.sendto(json.dumps(envelope).encode("utf-8"), ("127.0.0.1", SYNC_PORT))
-                s.close()
-        except Exception as e:
-            log.error(f"Failed to forward msg: {e}")
-
-    def shutdown(sig=None, frame=None):
-        log.info("Shutting down...")
-        if is_master:
-            stop_event.set()
-            stop_cloudflare_tunnel()
-            try:
-                if rpc:
-                    rpc.clear()
-                    rpc.disconnect()
-            except Exception:
-                pass
-        elif slave_was_playing:
-            forward_to_master({"type": "CLEAR"})
-        sys.exit(0)
-
-    signal.signal(signal.SIGTERM, shutdown)
-    signal.signal(signal.SIGINT, shutdown)
-
     def handle_msg(msg):
         global _listen_along_enabled, _tunnel_url
-        global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token
+        global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token, _host_name
         mtype = msg.get("type")
         log.info(f"Handling msg type={mtype}")
         if mtype == "UPDATE":
@@ -2644,14 +2925,25 @@ def main():
         elif mtype == "SET_PASSWORD":
             if _sync_server is not None:
                 _sync_server.set_room_password(bool(msg.get("enabled")), msg.get("password") or "")
+        elif mtype == "SET_HOST_NAME":
+            _host_name = _clean_host_name(msg.get("hostName"))
+            if _sync_server is not None:
+                _sync_server.set_host_name(_host_name)
         elif mtype == "SET_RPC_SETTINGS":
             changed = False
-            for k in ("showSessionTimer", "showPaused", "showLyricsButton"):
+            for k in ("showSessionTimer", "showPaused", "showLyricsButton", "cleanTitles"):
                 if k in msg:
                     v = bool(msg.get(k))
                     if _rpc_settings.get(k) != v:
                         _rpc_settings[k] = v
                         changed = True
+            if "statusDisplayType" in msg:
+                sd = str(msg.get("statusDisplayType") or "details").lower()
+                if sd not in _ALLOWED_STATUS_DISPLAY:
+                    sd = "details"
+                if _rpc_settings.get("statusDisplayType") != sd:
+                    _rpc_settings["statusDisplayType"] = sd
+                    changed = True
             if changed and rpc:
                 rpc.update(broadcast=False)
         elif mtype == "SET_TUNNEL_CONFIG":
@@ -2678,6 +2970,83 @@ def main():
                     start_tunnel()
                 threading.Thread(target=_restart_tunnel, daemon=True, name="CF-Tunnel-Restart").start()
 
+    def forward_to_master(msg_obj):
+        try:
+            tok = _read_ipc_token()
+            if tok:
+                inner = dict(msg_obj)
+                if slave_cb_port:
+                    inner["replyPort"] = slave_cb_port
+                envelope = {"token": tok, "msg": inner}
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s.sendto(json.dumps(envelope).encode("utf-8"), ("127.0.0.1", SYNC_PORT))
+                s.close()
+        except Exception as e:
+            log.error(f"Failed to forward msg: {e}")
+
+    def shutdown(sig=None, frame=None):
+        log.info("Shutting down...")
+        stop_event.set()
+        if is_master:
+            stop_cloudflare_tunnel()
+            try:
+                if udp_sock:
+                    udp_sock.close()
+            except Exception:
+                pass
+            try:
+                if rpc:
+                    rpc.clear()
+                    rpc.disconnect()
+            except Exception:
+                pass
+        else:
+            try:
+                if slave_cb_sock:
+                    slave_cb_sock.close()
+            except Exception:
+                pass
+            if slave_was_playing:
+                forward_to_master({"type": "CLEAR"})
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+
+    # Determine initial Master/Slave via localhost UDP port bind
+    init_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        init_sock.bind(("127.0.0.1", SYNC_PORT))
+        log.info(f"Bridge starting as MASTER (client_id={CLIENT_ID})")
+        _start_master_services(init_sock, replay_cache=False)
+    except OSError:
+        init_sock.close()
+        log.info("Bridge starting as SLAVE (forwarding to Master)")
+        _start_slave_callback_listener()
+
+        def _slave_failover_monitor():
+            while not is_master and not stop_event.wait(5):
+                _, alive = query_master_status("STATUS")
+                if not alive:
+                    if _try_promote_to_master():
+                        break
+        threading.Thread(target=_slave_failover_monitor, daemon=True, name="Slave-Failover").start()
+
+    ready_payload = {"type": "READY", "version": "1.5.0", "tunnelUrl": None, "master": is_master}
+    if is_master:
+        ready_payload.update({
+            "discordConnected": None,  # _discord_ipc_loop checks immediately and pushes STATUS
+            "tunnelStatus": "off",
+            "tunnelError": None,
+            "listenerCount": 0,
+        })
+    else:
+        st, _ = query_master_status("READY")
+        for k in ("discordConnected", "tunnelStatus", "tunnelUrl", "tunnelError", "listenerCount"):
+            if k in st:
+                ready_payload[k] = st[k]
+    send_message(ready_payload)
+
     while True:
         try:
             msg = read_message()
@@ -2689,7 +3058,12 @@ def main():
             log.info(f"Received msg type={msg.get('type')} from stdin")
 
             if msg.get("type") == "PING":
-                pong = build_status_payload("PONG") if is_master else query_master_status("PONG")
+                if is_master:
+                    pong = build_status_payload("PONG")
+                else:
+                    pong, alive = query_master_status("PONG")
+                    if not alive and _try_promote_to_master():
+                        pong = build_status_payload("PONG")
                 send_message(pong)
                 continue
 
@@ -2700,10 +3074,29 @@ def main():
                 mtype = msg.get("type")
                 if mtype == "UPDATE":
                     data = msg.get("data") or {}
+                    slave_cache["last_update"] = data
                     slave_was_playing = not bool(data.get("paused", True))
                 elif mtype == "CLEAR":
+                    slave_cache["last_update"] = None
                     slave_was_playing = False
-                forward_to_master(msg)
+                elif mtype == "SET_RPC_SETTINGS":
+                    slave_cache["rpc_settings"] = dict(msg)
+                elif mtype == "SET_PASSWORD":
+                    slave_cache["password"] = dict(msg)
+                elif mtype == "SET_TUNNEL_CONFIG":
+                    slave_cache["tunnel_config"] = dict(msg)
+                elif mtype == "SET_HOST_NAME":
+                    slave_cache["host_name"] = dict(msg)
+                elif mtype == "TUNNEL_ON":
+                    slave_cache["listen_along"] = True
+                elif mtype == "TUNNEL_OFF":
+                    slave_cache["listen_along"] = False
+
+                # If Master died just before this message arrived, promote immediately
+                if not _try_promote_to_master():
+                    forward_to_master(msg)
+                else:
+                    handle_msg(msg)
                 send_message({"type": "OK"})
 
         except KeyboardInterrupt:

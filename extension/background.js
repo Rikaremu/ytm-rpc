@@ -48,6 +48,10 @@ let settings = {
   showSessionTimer: true,
   showPaused: false,
   showLyricsButton: false,
+  statusDisplayType: "details",
+  cleanTitles: false,
+  showHostReactions: true,
+  hostName: "",
   customTunnelEnabled: false,
   customTunnelUrl: "",
   customTunnelToken: "",
@@ -59,11 +63,17 @@ function syncBridgeSettings() {
     showSessionTimer: settings.showSessionTimer !== false,
     showPaused: Boolean(settings.showPaused),
     showLyricsButton: Boolean(settings.showLyricsButton),
+    statusDisplayType: settings.statusDisplayType || "details",
+    cleanTitles: Boolean(settings.cleanTitles),
   });
   postToNative({
     type: "SET_PASSWORD",
     enabled: Boolean(settings.roomPasswordEnabled),
     password: typeof settings.roomPassword === "string" ? settings.roomPassword : "",
+  });
+  postToNative({
+    type: "SET_HOST_NAME",
+    hostName: typeof settings.hostName === "string" ? settings.hostName : "",
   });
   postToNative({
     type: "SET_TUNNEL_CONFIG",
@@ -143,6 +153,10 @@ function connectNative() {
       }
     } else if (msg.type === "STATUS" || msg.type === "PONG") {
       applyBridgeStatusMsg(msg);
+    } else if (msg.type === "REACTION" && typeof msg.emoji === "string") {
+      if (settings.listenAlong && settings.showHostReactions !== false) {
+        sendToYTM({ type: "HOST_REACTION", emoji: msg.emoji });
+      }
     } else if (msg.type === "ERROR" && msg.message) {
       bridgeError = msg.message;
     }
@@ -389,12 +403,37 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if ("showSessionTimer" in msg) settings.showSessionTimer = Boolean(msg.showSessionTimer);
     if ("showPaused" in msg) settings.showPaused = Boolean(msg.showPaused);
     if ("showLyricsButton" in msg) settings.showLyricsButton = Boolean(msg.showLyricsButton);
+    if ("cleanTitles" in msg) settings.cleanTitles = Boolean(msg.cleanTitles);
+    if ("statusDisplayType" in msg) {
+      const sd = String(msg.statusDisplayType || "details");
+      settings.statusDisplayType = (sd === "state" || sd === "name") ? sd : "details";
+    }
     saveSettings();
     postToNative({
       type: "SET_RPC_SETTINGS",
       showSessionTimer: settings.showSessionTimer !== false,
       showPaused: Boolean(settings.showPaused),
       showLyricsButton: Boolean(settings.showLyricsButton),
+      statusDisplayType: settings.statusDisplayType || "details",
+      cleanTitles: Boolean(settings.cleanTitles),
+    });
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === "POPUP_SET_HOST_REACTIONS") {
+    settings.showHostReactions = Boolean(msg.value);
+    saveSettings();
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === "POPUP_SET_HOST_NAME") {
+    settings.hostName = typeof msg.hostName === "string" ? msg.hostName.trim().slice(0, 32) : "";
+    saveSettings();
+    postToNative({
+      type: "SET_HOST_NAME",
+      hostName: settings.hostName,
     });
     sendResponse({ ok: true });
     return true;
@@ -474,3 +513,23 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 });
+
+// Optional browser keyboard shortcuts (users assign keys in browser extension shortcuts)
+if (_br.commands && _br.commands.onCommand) {
+  _br.commands.onCommand.addListener((command) => {
+    if (command === "play-pause") {
+      sendToYTM({ type: "PLAYPAUSE" });
+    } else if (command === "next-track") {
+      sendToYTM({ type: "NEXT" });
+    } else if (command === "prev-track") {
+      sendToYTM({ type: "PREV" });
+    } else if (command === "toggle-rpc") {
+      rpcStopped = !rpcStopped;
+      if (rpcStopped) {
+        postToNative({ type: "CLEAR" });
+      } else if (currentState) {
+        postToNative({ type: "UPDATE", data: currentState });
+      }
+    }
+  });
+}
