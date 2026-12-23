@@ -143,6 +143,7 @@ let settings = {
   showLyricsButton: false,
   statusDisplayType: "details",
   cleanTitles: false,
+  ytmApp: "ytmusic",
   youtubeUseApp: true,
   youtubeActivityType: "watching",
   showHostReactions: true,
@@ -343,6 +344,7 @@ function sendRpcSettings() {
     showLyricsButton: Boolean(settings.showLyricsButton),
     statusDisplayType: settings.statusDisplayType || "details",
     cleanTitles: Boolean(settings.cleanTitles),
+    ytmApp: settings.ytmApp === "youtube" ? "youtube" : "ytmusic",
     youtubeUseApp: settings.youtubeUseApp !== false,
     youtubeActivityType: settings.youtubeActivityType === "listening" ? "listening" : "watching",
   });
@@ -380,6 +382,16 @@ function renderSettings() {
 
   // Discord Status section
   panel.appendChild(el("div", "setting-section", "Discord Status"));
+  panel.appendChild(makeSegmentedRow(
+    "App Name",
+    "Discord header ('YouTube' adds the icon)",
+    settings.ytmApp === "youtube" ? "youtube" : "ytmusic",
+    [
+      { value: "ytmusic", label: "YT Music" },
+      { value: "youtube", label: "YouTube" },
+    ],
+    (v) => { settings.ytmApp = v; sendRpcSettings(); }
+  ));
   panel.appendChild(makeSegmentedRow(
     "Sidebar Display",
     "Shown next to 'Listening to' in Discord",
@@ -701,23 +713,19 @@ function renderSettings() {
   ));
   if (settings.youtubeEnabled) {
     const ytAppSec = el("div", "pw-settings");
-    const ytAppTop = el("div", "pw-toggle-row");
-    const ytAppLbl = el("div");
-    ytAppLbl.appendChild(el("div", "setting-name", "Show as \"YouTube\""));
-    ytAppLbl.appendChild(el("div", "setting-desc", "Display YouTube instead of YouTube Music"));
-    const ytAppTog = el("label", "toggle");
-    const ytAppCb = document.createElement("input");
-    ytAppCb.type = "checkbox";
-    ytAppCb.checked = settings.youtubeUseApp !== false;
-    ytAppCb.addEventListener("change", () => {
-      settings.youtubeUseApp = ytAppCb.checked;
-      sendRpcSettings();
-    });
-    ytAppTog.appendChild(ytAppCb);
-    ytAppTog.appendChild(el("span", "slider"));
-    ytAppTop.appendChild(ytAppLbl);
-    ytAppTop.appendChild(ytAppTog);
-    ytAppSec.appendChild(ytAppTop);
+    const ytAppRow = makeSegmentedRow(
+      "App Name",
+      "Discord header for youtube.com",
+      settings.youtubeUseApp !== false ? "youtube" : "ytmusic",
+      [
+        { value: "youtube", label: "YouTube" },
+        { value: "ytmusic", label: "YT Music" },
+      ],
+      (v) => { settings.youtubeUseApp = (v === "youtube"); sendRpcSettings(); }
+    );
+    ytAppRow.style.padding = "0";
+    ytAppRow.style.borderBottom = "none";
+    ytAppSec.appendChild(ytAppRow);
     panel.appendChild(ytAppSec);
 
     const ytActSec = el("div", "pw-settings");

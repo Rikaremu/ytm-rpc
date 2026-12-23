@@ -2063,12 +2063,14 @@ _custom_tunnel_token: str = ""
 _host_name: str = ""
 _ALLOWED_STATUS_DISPLAY = ("details", "state", "name")
 _ALLOWED_YT_ACTIVITY = ("watching", "listening")
+_ALLOWED_YTM_APP = ("ytmusic", "youtube")
 _rpc_settings: dict = {
     "showSessionTimer": True,
     "showPaused": False,
     "showLyricsButton": False,
     "statusDisplayType": "details",
     "cleanTitles": False,
+    "ytmApp": "ytmusic",
     "youtubeUseApp": True,
     "youtubeActivityType": "watching",
 }
@@ -2442,11 +2444,11 @@ class DiscordRPC:
                     self._clear_discord_only()
                     return
 
-            use_yt_app = (
-                source == "youtube"
-                and bool(self.youtube_client_id)
-                and _rpc_settings.get("youtubeUseApp", True)
-            )
+            if source == "youtube":
+                want_yt_app = bool(_rpc_settings.get("youtubeUseApp", True))
+            else:
+                want_yt_app = (_rpc_settings.get("ytmApp", "ytmusic") == "youtube")
+            use_yt_app = want_yt_app and bool(self.youtube_client_id)
             target_cid = self.youtube_client_id if use_yt_app else self.client_id
 
             if not self._ensure(target_cid):
@@ -2468,8 +2470,8 @@ class DiscordRPC:
 
                 display_title = _clean_track_title(title) if _rpc_settings.get("cleanTitles", False) else title
                 large_image   = artwork if artwork else (None if use_yt_app else "ytmusic_logo")
-                default_app   = "YouTube" if source == "youtube" else "YouTube Music"
-                large_text    = (album or default_app)[:128].ljust(2)
+                default_app   = "YouTube" if use_yt_app else "YouTube Music"
+                large_text    = album[:128].ljust(2) if album else None
                 listened_str  = _format_listened(self._current_listened_seconds())
 
                 disp_pref = _rpc_settings.get("statusDisplayType", "details")
@@ -2527,7 +2529,6 @@ class DiscordRPC:
                     details             = display_title[:128].ljust(2),
                     details_url         = clean_url[:256],
                     state               = state_str[:128].ljust(2),
-                    large_text          = large_text,
                     large_url           = clean_url[:256],
                     activity_type       = act_type,
                     status_display_type = status_disp,
@@ -2535,6 +2536,8 @@ class DiscordRPC:
                 )
                 if large_image:
                     kwargs["large_image"] = large_image
+                if large_text:
+                    kwargs["large_text"] = large_text
                 if start:
                     kwargs["start"] = start
                 if end:
@@ -2988,6 +2991,13 @@ def main():
                     ya = "watching"
                 if _rpc_settings.get("youtubeActivityType") != ya:
                     _rpc_settings["youtubeActivityType"] = ya
+                    changed = True
+            if "ytmApp" in msg:
+                ym = str(msg.get("ytmApp") or "ytmusic").lower()
+                if ym not in _ALLOWED_YTM_APP:
+                    ym = "ytmusic"
+                if _rpc_settings.get("ytmApp") != ym:
+                    _rpc_settings["ytmApp"] = ym
                     changed = True
             if changed and rpc:
                 rpc.update(broadcast=False)

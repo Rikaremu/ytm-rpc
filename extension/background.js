@@ -50,6 +50,7 @@ let settings = {
   showLyricsButton: false,
   statusDisplayType: "details",
   cleanTitles: false,
+  ytmApp: "ytmusic",
   youtubeUseApp: true,
   youtubeActivityType: "watching",
   showHostReactions: true,
@@ -67,6 +68,7 @@ function syncBridgeSettings() {
     showLyricsButton: Boolean(settings.showLyricsButton),
     statusDisplayType: settings.statusDisplayType || "details",
     cleanTitles: Boolean(settings.cleanTitles),
+    ytmApp: settings.ytmApp === "youtube" ? "youtube" : "ytmusic",
     youtubeUseApp: settings.youtubeUseApp !== false,
     youtubeActivityType: settings.youtubeActivityType === "listening" ? "listening" : "watching",
   });
@@ -416,6 +418,9 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if ("youtubeActivityType" in msg) {
       settings.youtubeActivityType = msg.youtubeActivityType === "listening" ? "listening" : "watching";
     }
+    if ("ytmApp" in msg) {
+      settings.ytmApp = msg.ytmApp === "youtube" ? "youtube" : "ytmusic";
+    }
     saveSettings();
     postToNative({
       type: "SET_RPC_SETTINGS",
@@ -424,6 +429,7 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       showLyricsButton: Boolean(settings.showLyricsButton),
       statusDisplayType: settings.statusDisplayType || "details",
       cleanTitles: Boolean(settings.cleanTitles),
+      ytmApp: settings.ytmApp === "youtube" ? "youtube" : "ytmusic",
       youtubeUseApp: settings.youtubeUseApp !== false,
       youtubeActivityType: settings.youtubeActivityType === "listening" ? "listening" : "watching",
     });
