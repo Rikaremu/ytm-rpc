@@ -1,4 +1,9 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-23 (v1.4.2.1 - Companion Hotfix: False 429 Match on cloudflared Checksum)
+
+### Fixed
+- **False 429 Rate-Limit Detection (`bridge/ytm_bridge.py`):** Replaced the naive `"429" in line` substring check with a strict HTTP 429 / `Too Many Requests` regex (`_is_rate_limit_line`). Previously, `cloudflared` 2026.9.1's startup line `Version 2026.9.1 (Checksum ...0a0df429712)` contained the hex digits `429`, falsely aborting healthy Quick Tunnels right after URL assignment.
+
 ## Date: 2026-12-23 (v1.4.2 - Cloudflare HTTP/2 ISP/CGNAT Fix, Registration Enforcement, 429 Cooldown & Clean Vector UI)
 
 ### Fixed & Improved

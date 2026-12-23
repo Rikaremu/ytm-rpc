@@ -1668,6 +1668,16 @@ def _is_valid_tunnel_url(url: str) -> bool:
     return bool(re.fullmatch(r"https://[a-z0-9\-]+\.trycloudflare\.com", url))
 
 
+_RATE_LIMIT_RE = re.compile(
+    r"too\s+many\s+requests|(?:status(?:\s+code)?|http(?:/\d(?:\.\d)?)?)\s*[:=]?\s*429\b|\b429\s+too\s+many",
+    re.IGNORECASE,
+)
+
+
+def _is_rate_limit_line(line: str) -> bool:
+    return bool(line and _RATE_LIMIT_RE.search(line))
+
+
 def start_cloudflare_tunnel(port: int) -> str | None:
     """
     Start a Cloudflare Quick Tunnel (no account/token needed) over HTTP/2 (TCP 443).
@@ -1728,7 +1738,7 @@ def start_cloudflare_tunnel(port: int) -> str | None:
                 continue
             if line is None:
                 break
-            if "429" in line or "Too Many Requests" in line:
+            if _is_rate_limit_line(line):
                 rate_limited = True
                 _tunnel_429_until = time.monotonic() + TUNNEL_429_COOLDOWN_SEC
                 _tunnel_error = "Cloudflare rate-limited (429) — wait 90s or use Custom Tunnel"
@@ -2491,7 +2501,7 @@ def main():
             log.debug(f"Could not query master status: {e}")
         return fallback
 
-    ready_payload = {"type": "READY", "version": "1.4.2", "tunnelUrl": None, "master": is_master}
+    ready_payload = {"type": "READY", "version": "1.4.2.1", "tunnelUrl": None, "master": is_master}
     if is_master:
         ready_payload.update({
             "discordConnected": None,  # reconnect_loop checks immediately and pushes STATUS
