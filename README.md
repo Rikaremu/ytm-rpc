@@ -4,12 +4,15 @@ Shows what you are playing on YouTube Music (and optionally YouTube) as your Dis
 
 ## What it does
 
-- Displays track title (shown right in Discord's member list), artist, clickable artwork and title links, progress timestamps, playback speed (`1.25x`, `1.5x`, etc.), and `LIVE` / DVR indicators on Discord.
-- Hides the Discord status card while paused by default so it does not leave a stale timer up (or optionally keeps it visible with a `Paused` badge), while keeping Listen Along viewers connected and remembering your total listened time for up to 5 minutes.
-- Optionally hosts a Listen Along and Watch Together web page over a Cloudflare Quick Tunnel or your own Custom Cloudflare Tunnel (disabled by default; enable it in the extension Settings, with an optional Room Password) so friends can click the Discord button and join with no browser extension installed. Viewers can switch between compact audio mode and 16:9 video mode without reloading, adjust their own volume, send floating emoji reactions, preview the upcoming queue, and stay synced to your seeks, playback speed, and pauses. Discord also shows how many listeners are connected.
+- Displays track title (or artist/app name right in Discord's member list), artist, album metadata, clickable artwork and title links, speed-scaled progress timestamps, optional playback speed tags (`1.25x`, `1.5x`, etc.), optional clean track titles, and `LIVE` / DVR indicators on Discord.
+- Hides the Discord status card while paused by default so it does not leave a stale timer up (or optionally keeps it visible with a `Paused` badge that auto-clears after 10 minutes idle), while keeping Listen Along viewers connected and remembering your total listened time for up to 5 minutes.
+- Optionally hosts a Listen Along and Watch Together web page over a Cloudflare Quick Tunnel or your own Custom Cloudflare Tunnel (disabled by default; enable it in the extension Settings, with an optional Room Password, Host Display Name, and editable Max Listeners) so friends can click the Discord button and join with no browser extension installed:
+  - **YT Sync (Default, Recommended):** Syncs friends through YouTube's embed with native `0.05x` speed locking (`0.25x-2.00x`), smooth `±0.05x` PLL drift correction for in-between speeds (e.g. `1.69x`), WebSocket `RTT / 2` latency compensation, and a personal Sync Offset slider (`T`). Zero host upload bandwidth; works behind any ISP/CGNAT.
+  - **Live Audio (WebRTC P2P, Opt-In Beta):** Captures audio directly from your host tab and streams Hi-Fi stereo Opus (`96k` / `128k` / `192k`) over a `1->4->16` peer relay tree with subtree-preserving healing, desktop-first / mobile leaf-only placement, depth-aware lip-sync when watching muted video (`V`), Beat Glow, and automatic fallback to YT Sync on strict networks.
+  - Viewers can switch between compact audio mode and 16:9 video mode without reloading, adjust their own volume, send floating emoji reactions (which can also appear subtly on the host's YTM tab, toggleable), preview the upcoming queue, and stay synced to your seeks, playback speed, and pauses. Discord also shows how many listeners are connected.
 - Detects 24/7 YouTube Music livestreams via YouTube metadata (`isLiveNow`) and tracks the live edge so rewinding hours back in DVR or jumping back to live stays in sync.
-- Ignores YouTube ad segments (`.ad-showing`) so ads do not replace your Discord status or broadcast ad durations.
-- Includes a toolbar popup with artwork, a scrubbable progress bar, Play/Pause/Prev/Next buttons, Stop/Resume RPC, live Discord/Listen Along status with one-click Copy Link, Discord status toggles (Session Timer, Show When Paused, Search Lyrics button), Listen Along settings (Room Password & Custom Tunnel), and an opt-in switch for regular `youtube.com` videos.
+- Detects YouTube ad segments (`.ad-showing`) so ads do not replace your Discord status or broadcast ad durations, and automatically mutes Live Audio WebRTC streams while an ad is playing on the host.
+- Includes a toolbar popup with artwork, a scrubbable progress bar, Play/Pause/Prev/Next buttons, Stop/Resume RPC, quick Listen Along toggle, live Discord/Listen Along status with one-click Copy Link, Discord status controls (App Name, Sidebar Display, Session Timer, Show When Paused, Playback Speed Badge, Clean Track Titles, Search Lyrics button), Listen Along settings (Sync Mode, Audio Quality, Max Listeners, On-Screen Reactions, Host Display Name, Room Password, Custom Tunnel), optional browser keyboard shortcuts, and opt-in regular `youtube.com` video support.
 
 ## Security and privacy
 
@@ -17,8 +20,8 @@ Everything runs locally between your browser, the companion bridge (`ytm_bridge.
 
 - The local sync server binds only to `127.0.0.1`, checks the WebSocket `Origin` header to block cross-site WebSocket hijacking, omits wildcard CORS headers, and serves the listener page with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and a SHA-256 `Content-Security-Policy`.
 - Local Master/Slave UDP forwarding uses a per-session 256-bit `.ipc_token`, input fields and YouTube CDN URLs are validated, native messaging frames are capped in size, and zip extraction checks against path traversal.
-- Turning off Listen Along kills `cloudflared` immediately and sends `CLEAR` to connected listeners.
-- The extension only requests `nativeMessaging`, `storage`, `*://music.youtube.com/*`, and `*://www.youtube.com/*`. Full details are in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
+- Turning off Listen Along kills `cloudflared` immediately, closes any active WebRTC peer connections, and sends `CLEAR` to connected listeners.
+- The extension only requests `nativeMessaging`, `storage`, `*://music.youtube.com/*`, and `*://www.youtube.com/*`. Optional **Live Audio (WebRTC P2P)** mode is off by default and uses public STUN servers (`stun.cloudflare.com`, `stun.l.google.com`) only when explicitly enabled. Full details are in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
 
 ## Installation (Windows)
 
@@ -39,9 +42,9 @@ Get-FileHash -Algorithm SHA256 .\ytm-rpc-setup.exe
 ```
 
 <!-- LATEST_VERIFICATION_START -->
-- Latest release (`v1.5.0`, `ytm-rpc-setup.exe`)
-  - SHA-256: `f84b31c4b95c7fe471e328b181723a599923bfc6240ea0913cbd6bffe8359777`
-  - VirusTotal: [View report](https://www.virustotal.com/gui/file/f84b31c4b95c7fe471e328b181723a599923bfc6240ea0913cbd6bffe8359777)
+- Latest release (`v1.5.1`, `ytm-rpc-setup.exe`)
+  - SHA-256: `9153cc08d412f4e88de2a1ae4d96b95c962a3f304c6f513c9b99fff523a51b3d`
+  - VirusTotal: [View report](https://www.virustotal.com/gui/file/9153cc08d412f4e88de2a1ae4d96b95c962a3f304c6f513c9b99fff523a51b3d)
 <!-- LATEST_VERIFICATION_END -->
 
 `ytm-rpc-setup.exe` is an unsigned PyInstaller (`--onefile --noupx`) installer built from the source in this repo. Unsigned Windows binaries can occasionally trigger heuristic warnings on a few antivirus engines, so you can inspect the code or build it yourself using `packaging/build_release.py`.

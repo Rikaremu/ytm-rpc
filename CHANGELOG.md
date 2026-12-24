@@ -15,7 +15,12 @@
 - **Dual-Browser Listen Along Overwrite (`extension/background.js`):** A second (Slave) browser opening on startup no longer sends `TUNNEL_OFF` to Master and kills an active Listen Along session, and also displays host reaction toasts while Master's tunnel is live.
 - **Startup Settings Race (`extension/background.js`):** Gated initial `syncBridgeSettings()` on `settingsLoaded === true` so `READY` never pushes default settings before `storage.local` finishes loading.
 - **Instant YouTube SPA Updates (`extension/content.js`):** Added `yt-navigate-finish` and `durationchange` listeners for faster video/duration updates.
-- **Cross-Browser WebRTC Live Audio Fixes (`bridge/ytm_bridge.py`, `extension/content.js`):** Kept local `setLocalDescription()` SDP unmodified (preventing Firefox `InvalidModificationError` during Hi-Fi Opus negotiation while preserving Hi-Fi stereo Opus parameters on the wire and remote descriptions), avoided stopping Chrome's shared MSE capture track sink across track switches, and added automatic post-switch recapture + silence watchdog recovery.
+- **Cross-Browser WebRTC Live Audio, Ad-Muting & NetEQ Buffer Fixes (`bridge/ytm_bridge.py`, `extension/content.js`, `extension/background.js`):**
+  - Kept local `setLocalDescription()` SDP unmodified (preventing Firefox `InvalidModificationError` while preserving Hi-Fi stereo Opus parameters on the wire and remote descriptions), and added `unmute` / ICE-connected audio wake-up so Firefox starts playing immediately on first join.
+  - Stopped calling `.stop()` on Chrome's shared MSE capture sink and reduced song transitions to one single clean `replaceTrack()` after `0.25s`, plus automatic NetEQ jitter-buffer flushing & auto-resync recovery (with cooldown + retry cap) when buffer stays elevated or audio stalls.
+  - Added instant `#movie_player` ad detection that mutes Live Audio tracks at 0ms during host ads (`Host ad playing - audio muted` on the listener page) and recaptures cleanly when the song resumes.
+  - Upgraded the Live Audio **Resync** button to reconnect in 1 click when the stream is unhealthy/bloated, and explicitly show `Reconnect?` when flushing a healthy stream.
+- **Popup & Toggle Responsiveness (`extension/popup.html`, `extension/popup.js`, `LISTENER_HTML`):** Removed sluggish `:active` knob-stretch and hitbox-shrinking button transforms, disabled accidental link/button dragging (`-webkit-user-drag: none`, `draggable="false"`), made toggles forgive slight pointer slips, fixed the 3-second idle popup poll click-eater, and replaced em/en dashes with plain `-`.
 
 ## Date: 2026-12-23 (v1.5.0 - Master/Slave Failover, Richer Discord Display, Host Reaction Toasts, Listen Along Polish & Shortcuts)
 

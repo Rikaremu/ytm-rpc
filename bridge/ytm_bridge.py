@@ -341,7 +341,7 @@ var rtcAudio=document.getElementById('rtc-audio'),rtcAudioUnlocked=false,rtcSink
 var SILENT_WAV_URI='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
 var rtcParentPc=null,rtcParentId=null,rtcRemoteStream=null,rtcChildPcs={},rtcActive=false,rtcFallback=false,rtcFallbackReason='',rtcConnectTimer=null,rtcRetries=0,rtcTreeDepth=1;
 var rtcStatsTimer=null,rtcStatsPrev=null,rtcStats={rttMs:null,bufMs:null,kbps:null},lastRtcResyncAt=0,rtcFlushTimer=null,resyncBtnTimer=null;
-var rtcHighBufStreak=0,rtcDeadStreak=0,lastRtcAutoFlushAt=0,lastRtcAutoReconnAt=0,lastRtcTrackVid=null,rtcTrackFlushTimer=null;
+var rtcHighBufStreak=0,rtcDeadStreak=0,rtcPausedStreak=0,rtcAutoReconnCount=0,lastRtcAutoFlushAt=0,lastRtcAutoReconnAt=0,lastRtcTrackVid=null,rtcTrackFlushTimer=null;
 var RTC_BASE_BUF_MS=80,RTC_HOP_LIPSYNC_SEC=0.12;
 var RTC_ICE_CFG={iceServers:[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}]};
 
@@ -563,17 +563,20 @@ function startRtcStatsPoller(){
       if(bytes!==null&&ts!==null){
         rtcStatsPrev={bytes:bytes,ts:ts,jbDelay:jbDelay,jbCount:jbCount};
       }
-      // Auto-recover NetEQ jitter buffer bloat (e.g. 500-1000ms after MSE track switches)
+      // Auto-recover NetEQ jitter buffer bloat (e.g. 550-1000ms after MSE track switches)
       var nowS=performance.now();
+      var canAutoReconn=rtcAutoReconnCount<3&&(nowS-lastRtcAutoReconnAt)>25000;
       var bufThresh=Math.max(360,RTC_BASE_BUF_MS+rtcExtraBufMs+240);
+      var hardBufThresh=Math.max(550,RTC_BASE_BUF_MS+rtcExtraBufMs+420);
       if(rtcStats.bufMs!==null&&rtcStats.bufMs>bufThresh&&!localPaused&&!hostAdPlaying){
         rtcHighBufStreak++;
         if(rtcHighBufStreak>=2&&(nowS-lastRtcAutoFlushAt)>10000){
           lastRtcAutoFlushAt=nowS;
           flushRtcBuffer(1800);
         }
-        if(rtcStats.bufMs>=750&&rtcHighBufStreak>=4&&(nowS-lastRtcAutoReconnAt)>25000){
+        if(rtcStats.bufMs>=hardBufThresh&&rtcHighBufStreak>=4&&canAutoReconn){
           lastRtcAutoReconnAt=nowS;
+          rtcAutoReconnCount++;
           rtcHighBufStreak=0;
           startRtcJoin();
           return;
@@ -581,20 +584,34 @@ function startRtcStatsPoller(){
       } else {
         rtcHighBufStreak=0;
       }
-      // Auto-kick silent audio element if Firefox bound before packets arrived
-      if(!localPaused&&!hostAdPlaying&&rtcStats.kbps!==null&&rtcStats.kbps>=15&&rtcAudio&&rtcAudio.paused&&rtcRemoteStream){
-        kickRtcAudioPlayback(false);
+      // Auto-kick or resync if audio element stays silent/paused despite receiving live audio packets
+      if(!localPaused&&!hostAdPlaying&&rtcStats.kbps!==null&&rtcStats.kbps>=15&&rtcAudio&&(rtcAudio.paused||rtcAudio.readyState<2)&&rtcRemoteStream){
+        rtcPausedStreak++;
+        kickRtcAudioPlayback(rtcPausedStreak>=2);
+        if(rtcPausedStreak>=3&&canAutoReconn){
+          lastRtcAutoReconnAt=nowS;
+          rtcAutoReconnCount++;
+          rtcPausedStreak=0;
+          startRtcJoin();
+          return;
+        }
+      } else {
+        rtcPausedStreak=0;
       }
       if(!localPaused&&!hostAdPlaying&&rtcStats.kbps!==null&&rtcStats.kbps<4){
         rtcDeadStreak++;
-        if(rtcDeadStreak>=4&&(nowS-lastRtcAutoReconnAt)>25000){
+        if(rtcDeadStreak>=4&&canAutoReconn){
           lastRtcAutoReconnAt=nowS;
+          rtcAutoReconnCount++;
           rtcDeadStreak=0;
           startRtcJoin();
           return;
         }
       } else {
         rtcDeadStreak=0;
+        if(rtcStats.kbps!==null&&rtcStats.kbps>=15&&rtcHighBufStreak===0&&rtcPausedStreak===0){
+          rtcAutoReconnCount=0;
+        }
       }
       updateDebugReadout();
     }).catch(function(){});
@@ -672,6 +689,7 @@ function teardownRtc(sendLeave){
   rtcStats={rttMs:null,bufMs:null,kbps:null};
   rtcHighBufStreak=0;
   rtcDeadStreak=0;
+  rtcPausedStreak=0;
   rtcTreeDepth=1;
   rtcSinkClaimed=false;
   stopBeatAnalyser();
@@ -1686,6 +1704,7 @@ function applyState(state,reuseClock){
     if(state.videoId&&state.videoId!==lastRtcTrackVid){
       var prevTrackVid=lastRtcTrackVid;
       lastRtcTrackVid=state.videoId;
+      rtcAutoReconnCount=0;
       // Gently shrink jitter buffer shortly after track transitions so NetEQ never creeps up across songs
       if(prevTrackVid&&rtcActive){
         if(rtcTrackFlushTimer)clearTimeout(rtcTrackFlushTimer);
