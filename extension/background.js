@@ -396,6 +396,13 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "HOST_AD_STATE") {
+    if (!sender.tab || !isAllowedYouTubeUrl(sender.tab.url)) return;
+    postToNative({ type: "HOST_AD_STATE", adPlaying: Boolean(msg.adPlaying) });
+    sendResponse({ ok: true });
+    return true;
+  }
+
   // Popup-only requests (reject calls originating from content script tabs)
   if (sender.tab) return;
 

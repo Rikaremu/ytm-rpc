@@ -336,11 +336,12 @@ var pendingBufferSync=false,lastSeekAt=0,activeRate=1,embedFailed=false;
 var videoMode=false,userModeChoice=null,savedVol=100,isMuted=false;
 var authRequired=false,authed=true,wantsJoin=false,sessionPw='';
 var lastReactSent=0,lastQueueSig='',wsConnected=false,listenerCount=0,hostName='';
-var listenMode='youtube',rtcBitrateKbps=128,lastAppliedState=null;
-var rtcAudio=document.getElementById('rtc-audio'),rtcAudioUnlocked=false;
+var listenMode='youtube',rtcBitrateKbps=128,lastAppliedState=null,hostAdPlaying=false;
+var rtcAudio=document.getElementById('rtc-audio'),rtcAudioUnlocked=false,rtcSinkClaimed=false;
 var SILENT_WAV_URI='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
 var rtcParentPc=null,rtcParentId=null,rtcRemoteStream=null,rtcChildPcs={},rtcActive=false,rtcFallback=false,rtcFallbackReason='',rtcConnectTimer=null,rtcRetries=0,rtcTreeDepth=1;
-var rtcStatsTimer=null,rtcStatsPrev=null,rtcStats={rttMs:null,bufMs:null,kbps:null},lastRtcResyncAt=0,rtcFlushTimer=null;
+var rtcStatsTimer=null,rtcStatsPrev=null,rtcStats={rttMs:null,bufMs:null,kbps:null},lastRtcResyncAt=0,rtcFlushTimer=null,resyncBtnTimer=null;
+var rtcHighBufStreak=0,rtcDeadStreak=0,lastRtcAutoFlushAt=0,lastRtcAutoReconnAt=0,lastRtcTrackVid=null,rtcTrackFlushTimer=null;
 var RTC_BASE_BUF_MS=80,RTC_HOP_LIPSYNC_SEC=0.12;
 var RTC_ICE_CFG={iceServers:[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}]};
 
@@ -411,32 +412,76 @@ function applySenderBitrate(pc){
 function applyRtcBufferTarget(ms){
   var supported=false;
   if(!rtcParentPc||!rtcParentPc.getReceivers)return false;
-  var clamped=Math.max(20,Math.min(1000,Number(ms)||RTC_BASE_BUF_MS));
+  var raw=(ms===null||ms===undefined)?RTC_BASE_BUF_MS:Number(ms);
+  var clamped=Math.max(0,Math.min(1000,Number.isFinite(raw)?raw:RTC_BASE_BUF_MS));
   var recs=rtcParentPc.getReceivers();
   for(var i=0;i<recs.length;i++){
     var r=recs[i];
     if(!r.track||r.track.kind!=='audio')continue;
-    try{if('jitterBufferTarget' in r){r.jitterBufferTarget=clamped;supported=true;}}catch(_){}
-    try{if('playoutDelayHint' in r){r.playoutDelayHint=clamped/1000;supported=true;}}catch(_){}
+    if('jitterBufferTarget' in r){
+      try{r.jitterBufferTarget=clamped;supported=true;}catch(_){}
+    } else if('playoutDelayHint' in r){
+      try{r.playoutDelayHint=clamped/1000;supported=true;}catch(_){}
+    }
   }
   return supported;
 }
 
+function flushRtcBuffer(restoreDelayMs){
+  if(!rtcParentPc||!rtcActive)return false;
+  var ok=applyRtcBufferTarget(0);
+  if(rtcFlushTimer){clearTimeout(rtcFlushTimer);rtcFlushTimer=null;}
+  rtcFlushTimer=setTimeout(function(){
+    rtcFlushTimer=null;
+    applyRtcBufferTarget(RTC_BASE_BUF_MS+rtcExtraBufMs);
+  },restoreDelayMs||1600);
+  return ok;
+}
+
 function unlockRtcAudioSink(){
-  if(rtcAudioUnlocked||!rtcAudio||rtcAudio.srcObject)return;
+  if(rtcAudioUnlocked||rtcSinkClaimed||!rtcAudio||rtcAudio.srcObject)return;
   rtcAudioUnlocked=true;
   try{
     rtcAudio.muted=true;
     rtcAudio.src=SILENT_WAV_URI;
     var p=rtcAudio.play();
     var done=function(){
-      if(!rtcAudio.srcObject){
-        try{rtcAudio.pause();rtcAudio.removeAttribute('src');rtcAudio.load();}catch(_){}
+      if(!rtcSinkClaimed&&!rtcAudio.srcObject){
+        try{rtcAudio.pause();rtcAudio.removeAttribute('src');}catch(_){}
         applyVolume();
       }
     };
     if(p&&p.then)p.then(done,done);
     else done();
+  }catch(_){}
+}
+
+function kickRtcAudioPlayback(forceRebind){
+  if(!rtcAudio||!rtcRemoteStream)return;
+  rtcSinkClaimed=true;
+  try{rtcAudio.removeAttribute('src');}catch(_){}
+  var needsBind=(rtcAudio.srcObject!==rtcRemoteStream)||(forceRebind&&(rtcAudio.paused||rtcAudio.readyState<2));
+  if(needsBind){
+    try{
+      if(rtcAudio.srcObject===rtcRemoteStream){rtcAudio.srcObject=null;}
+      rtcAudio.srcObject=rtcRemoteStream;
+    }catch(_){}
+  }
+  applyVolume();
+  try{
+    var pr=rtcAudio.play();
+    if(pr&&pr.then){
+      pr.then(function(){
+        if(rtcActive&&rtcRemoteStream&&beatGlowEnabled&&!beatCtx){
+          startBeatAnalyser(rtcRemoteStream);
+        }
+      },function(){
+        var ss2=qs('#sync');
+        if(ss2){ss2.textContent='Click Resync to start Live Audio';ss2.className='sync-status paused';}
+      });
+    } else if(rtcActive&&rtcRemoteStream&&beatGlowEnabled&&!beatCtx){
+      startBeatAnalyser(rtcRemoteStream);
+    }
   }catch(_){}
 }
 
@@ -518,6 +563,39 @@ function startRtcStatsPoller(){
       if(bytes!==null&&ts!==null){
         rtcStatsPrev={bytes:bytes,ts:ts,jbDelay:jbDelay,jbCount:jbCount};
       }
+      // Auto-recover NetEQ jitter buffer bloat (e.g. 500-1000ms after MSE track switches)
+      var nowS=performance.now();
+      var bufThresh=Math.max(360,RTC_BASE_BUF_MS+rtcExtraBufMs+240);
+      if(rtcStats.bufMs!==null&&rtcStats.bufMs>bufThresh&&!localPaused&&!hostAdPlaying){
+        rtcHighBufStreak++;
+        if(rtcHighBufStreak>=2&&(nowS-lastRtcAutoFlushAt)>10000){
+          lastRtcAutoFlushAt=nowS;
+          flushRtcBuffer(1800);
+        }
+        if(rtcStats.bufMs>=750&&rtcHighBufStreak>=4&&(nowS-lastRtcAutoReconnAt)>25000){
+          lastRtcAutoReconnAt=nowS;
+          rtcHighBufStreak=0;
+          startRtcJoin();
+          return;
+        }
+      } else {
+        rtcHighBufStreak=0;
+      }
+      // Auto-kick silent audio element if Firefox bound before packets arrived
+      if(!localPaused&&!hostAdPlaying&&rtcStats.kbps!==null&&rtcStats.kbps>=15&&rtcAudio&&rtcAudio.paused&&rtcRemoteStream){
+        kickRtcAudioPlayback(false);
+      }
+      if(!localPaused&&!hostAdPlaying&&rtcStats.kbps!==null&&rtcStats.kbps<4){
+        rtcDeadStreak++;
+        if(rtcDeadStreak>=4&&(nowS-lastRtcAutoReconnAt)>25000){
+          lastRtcAutoReconnAt=nowS;
+          rtcDeadStreak=0;
+          startRtcJoin();
+          return;
+        }
+      } else {
+        rtcDeadStreak=0;
+      }
       updateDebugReadout();
     }).catch(function(){});
   },2000);
@@ -589,9 +667,13 @@ function teardownRtc(sendLeave){
   if(rtcConnectTimer){clearTimeout(rtcConnectTimer);rtcConnectTimer=null;}
   if(rtcStatsTimer){clearInterval(rtcStatsTimer);rtcStatsTimer=null;}
   if(rtcFlushTimer){clearTimeout(rtcFlushTimer);rtcFlushTimer=null;}
+  if(rtcTrackFlushTimer){clearTimeout(rtcTrackFlushTimer);rtcTrackFlushTimer=null;}
   rtcStatsPrev=null;
   rtcStats={rttMs:null,bufMs:null,kbps:null};
+  rtcHighBufStreak=0;
+  rtcDeadStreak=0;
   rtcTreeDepth=1;
+  rtcSinkClaimed=false;
   stopBeatAnalyser();
   if(rtcParentPc){try{rtcParentPc.close();}catch(_){}rtcParentPc=null;}
   rtcParentId=null;
@@ -704,34 +786,40 @@ function createRtcAnswerer(parentId,depth){
     rtcRemoteStream=stream;
     rtcActive=true;
     rtcRetries=0;
+    rtcHighBufStreak=0;
+    rtcDeadStreak=0;
     if(rtcConnectTimer){clearTimeout(rtcConnectTimer);rtcConnectTimer=null;}
     if(player&&playerReady&&!videoMode){try{player.pauseVideo();}catch(_){}}
-    if(rtcAudio){
-      try{rtcAudio.removeAttribute('src');}catch(_){}
-      rtcAudio.srcObject=stream;
-      applyVolume();
-      var pr=rtcAudio.play();
-      if(pr&&pr.catch){
-        pr.catch(function(){
-          var ss2=qs('#sync');
-          if(ss2){ss2.textContent='Click Resync to start Live Audio';ss2.className='sync-status paused';}
-        });
-      }
+    kickRtcAudioPlayback(false);
+    // Firefox fires ontrack inside setRemoteDescription BEFORE ICE connects and while track.muted is true.
+    // Re-kick playback the exact moment real audio packets unmute the track!
+    if(ev.track&&ev.track.addEventListener){
+      ev.track.addEventListener('unmute',function(){
+        if(pc!==rtcParentPc)return;
+        kickRtcAudioPlayback(true);
+        applyRtcBufferTarget(RTC_BASE_BUF_MS+rtcExtraBufMs);
+      });
     }
     var freshTrack=(stream.getAudioTracks&&stream.getAudioTracks()[0])||ev.track;
     hotSwapRelayChildren(freshTrack);
     applyRtcBufferTarget(RTC_BASE_BUF_MS+rtcExtraBufMs);
     startRtcStatsPoller();
-    startBeatAnalyser(stream);
     renderModePill();
     renderTuneControls();
     var ss=qs('#sync');
-    if(ss){ss.textContent=syncStatusText();ss.className='sync-status '+(localPaused?'paused':'playing');}
+    if(ss){ss.textContent=syncStatusText();ss.className='sync-status '+(localPaused||hostAdPlaying?'paused':'playing');}
     if(ws&&ws.readyState===1){try{ws.send(JSON.stringify({type:'RTC_READY',canRelay:canRelayAudio()}));}catch(_){}}
   };
   pc.oniceconnectionstatechange=function(){
     if(pc!==rtcParentPc)return;
     var st=pc.iceConnectionState;
+    if(st==='connected'||st==='completed'){
+      if(rtcRemoteStream){
+        kickRtcAudioPlayback(false);
+        applyRtcBufferTarget(RTC_BASE_BUF_MS+rtcExtraBufMs);
+      }
+      return;
+    }
     if(st==='failed'||st==='closed'){
       var wasParent=rtcParentId;
       rtcActive=false;
@@ -960,38 +1048,46 @@ function resyncNow(){
   if(!joined)return;
   if(listenMode==='webrtc'&&!rtcFallback){
     var nowMs=performance.now();
-    var resyncLbl='Live';
-    if(!rtcActive){
+    if(resyncBtnTimer){clearTimeout(resyncBtnTimer);resyncBtnTimer=null;}
+    var unhealthy=(
+      !rtcActive||
+      (rtcAudio&&rtcAudio.paused&&!localPaused&&!hostAdPlaying)||
+      (!localPaused&&!hostAdPlaying&&rtcStats.kbps!==null&&rtcStats.kbps<8)||
+      (rtcStats.bufMs!==null&&rtcStats.bufMs>=450)
+    );
+    var confirmReconnect=lastRtcResyncAt>0&&(nowMs-lastRtcResyncAt)<4200;
+    if(unhealthy||confirmReconnect){
+      // One click immediately reconnects whenever stream is silent/bloated, or when clicking 'Reconnect?'
+      lastRtcResyncAt=0;
       startRtcJoin();
-      resyncLbl='Reconnecting';
-    } else {
-      if(rtcAudio&&rtcAudio.paused){
-        var pr=rtcAudio.play();if(pr&&pr.catch)pr.catch(function(){});
+      if(btn){
+        btn.classList.add('ok');
+        setBtnWithIcon(btn,'sync','Reconnecting',13);
+        resyncBtnTimer=setTimeout(function(){resyncBtnTimer=null;btn.classList.remove('ok');setBtnWithIcon(btn,'sync','Resync',13);},1600);
       }
-      var doubleTap=(nowMs-lastRtcResyncAt)<3500;
+    } else {
+      // Healthy stream: flush jitter buffer and explicitly label button 'Reconnect?' for 4s if user wants a full reset
       lastRtcResyncAt=nowMs;
-      var hintOk=!doubleTap&&applyRtcBufferTarget(30);
-      if(hintOk){
-        if(rtcFlushTimer)clearTimeout(rtcFlushTimer);
-        rtcFlushTimer=setTimeout(function(){
-          rtcFlushTimer=null;
-          applyRtcBufferTarget(RTC_BASE_BUF_MS+rtcExtraBufMs);
-        },1500);
-        resyncLbl='Flushed';
-      } else {
+      if(rtcAudio&&rtcAudio.paused){kickRtcAudioPlayback(false);}
+      var hintOk=flushRtcBuffer(1600);
+      if(!hintOk){
+        lastRtcResyncAt=0;
         startRtcJoin();
-        resyncLbl='Refreshed';
+        if(btn){
+          btn.classList.add('ok');
+          setBtnWithIcon(btn,'sync','Reconnecting',13);
+          resyncBtnTimer=setTimeout(function(){resyncBtnTimer=null;btn.classList.remove('ok');setBtnWithIcon(btn,'sync','Resync',13);},1600);
+        }
+      } else if(btn){
+        btn.classList.add('ok');
+        setBtnWithIcon(btn,'sync','Reconnect?',13);
+        resyncBtnTimer=setTimeout(function(){resyncBtnTimer=null;btn.classList.remove('ok');setBtnWithIcon(btn,'sync','Resync',13);},4000);
       }
     }
     if(videoMode&&playerReady&&!embedFailed&&currentVid&&!localPaused){
       lastSeekAt=performance.now();
       var vt=getVideoTargetTime();
       try{player.mute();player.seekTo(vt,true);player.playVideo();}catch(_){}
-    }
-    if(btn){
-      btn.classList.add('ok');
-      setBtnWithIcon(btn,'sync',resyncLbl,13);
-      setTimeout(function(){btn.classList.remove('ok');setBtnWithIcon(btn,'sync','Resync',13);},1400);
     }
     return;
   }
@@ -1116,6 +1212,7 @@ function setRateSafe(r){
 }
 
 function syncStatusText(){
+  if(isUsingLiveAudio()&&hostAdPlaying)return 'Host ad playing - audio muted';
   if(localPaused)return 'Host paused';
   var rn=hostRate!==1?' ('+hostRate+'x)':'';
   if(isUsingLiveAudio()){
@@ -1580,18 +1677,31 @@ function applyState(state,reuseClock){
     var nextBr=sanitizeRtcBitrate(state.rtcBitrate);
     if(nextBr!==rtcBitrateKbps)rtcBitrateKbps=nextBr;
   }
+  if(typeof state.adPlaying==='boolean'){hostAdPlaying=state.adPlaying;}
   if(typeof state.listenMode==='string'&&state.listenMode!==listenMode){
     handleListenModeChange(state.listenMode,true,state.rtcBitrate);
   }
   updateUI(state,reuseClock);
   if(isUsingLiveAudio()){
+    if(state.videoId&&state.videoId!==lastRtcTrackVid){
+      var prevTrackVid=lastRtcTrackVid;
+      lastRtcTrackVid=state.videoId;
+      // Gently shrink jitter buffer shortly after track transitions so NetEQ never creeps up across songs
+      if(prevTrackVid&&rtcActive){
+        if(rtcTrackFlushTimer)clearTimeout(rtcTrackFlushTimer);
+        rtcTrackFlushTimer=setTimeout(function(){
+          rtcTrackFlushTimer=null;
+          flushRtcBuffer(1600);
+        },1500);
+      }
+    }
     if(joined&&!rtcActive&&!rtcParentPc&&!rtcConnectTimer){
       startRtcJoin();
     }
     if(!videoMode){
       if(player&&playerReady){try{player.pauseVideo();}catch(_){}}
       var ss=qs('#sync');
-      if(ss){ss.textContent=syncStatusText();ss.className='sync-status '+(localPaused?'paused':'playing');}
+      if(ss){ss.textContent=syncStatusText();ss.className='sync-status '+(localPaused||hostAdPlaying?'paused':'playing');}
       return;
     }
     // Live Audio + Watch Video: keep YT embed strictly muted and sync visually with depth lip-sync
@@ -1759,6 +1869,18 @@ function connect(){
       fallbackToYouTube(state.reason||'Host live audio unavailable - switched to YouTube Sync');
       return;
     }
+    if(state.type==='AD_STATE'){
+      var wasAd=hostAdPlaying;
+      hostAdPlaying=!!state.adPlaying;
+      if(joined){
+        var ssAd=qs('#sync');
+        if(ssAd){ssAd.textContent=syncStatusText();ssAd.className='sync-status '+(localPaused||hostAdPlaying?'paused':'playing');}
+        if(wasAd&&!hostAdPlaying&&rtcActive){
+          setTimeout(function(){flushRtcBuffer(1600);},900);
+        }
+      }
+      return;
+    }
     if(state.type==='AUTH_REQUIRED'){
       if(joined&&sessionPw&&ws&&ws.readyState===1){
         try{ws.send(JSON.stringify({type:'AUTH',password:sessionPw}));}catch(_){}
@@ -1802,6 +1924,7 @@ function connect(){
     evtCount++;updateDebugReadout();
     if(state.type==='CLEAR'){
       teardownRtc(false);
+      hostAdPlaying=false;
       localPaused=true;
       localLive=false;
       hostRate=1;
@@ -2179,6 +2302,7 @@ class SyncServer:
         self.on_reaction = None
         self.on_host_rtc_msg = None
         self.host_name: str = ""
+        self.host_ad_playing: bool = False
         self.listen_mode: str = "youtube"
         self.rtc_bitrate: int = 128
         self.max_listeners: int = DEFAULT_MAX_LISTENERS
@@ -2207,6 +2331,15 @@ class SyncServer:
         self.host_name = cleaned
         if self._loop and not self._loop.is_closed():
             payload = json.dumps({"type": "HOST_INFO", "hostName": self.host_name}, ensure_ascii=False)
+            asyncio.run_coroutine_threadsafe(self._broadcast_async(payload), self._loop)
+
+    def set_host_ad_playing(self, playing: bool):
+        val = bool(playing)
+        if val == self.host_ad_playing:
+            return
+        self.host_ad_playing = val
+        if self._loop and not self._loop.is_closed():
+            payload = json.dumps({"type": "AD_STATE", "adPlaying": val}, ensure_ascii=False)
             asyncio.run_coroutine_threadsafe(self._broadcast_async(payload), self._loop)
 
     def set_listen_mode(self, mode: str, bitrate: int | None = None, max_listeners: int | None = None):
@@ -2604,6 +2737,7 @@ class SyncServer:
         snap["hostName"] = self.host_name
         snap["listenMode"] = self.listen_mode
         snap["rtcBitrate"] = self.rtc_bitrate
+        snap["adPlaying"] = self.host_ad_playing
         if snap.get("isLive"):
             snap["currentTime"] = 0
             snap["duration"] = 0
@@ -2632,6 +2766,8 @@ class SyncServer:
     def broadcast(self, state: dict):
         self.current_state = state
         self._state_mono = time.monotonic()
+        if state.get("type") == "CLEAR":
+            self.host_ad_playing = False
         if self._loop and not self._loop.is_closed():
             data = json.dumps(state, ensure_ascii=False)
             asyncio.run_coroutine_threadsafe(self._broadcast_async(data), self._loop)
@@ -3862,6 +3998,7 @@ _ALLOWED_UDP_MSG_TYPES = {
     "SET_LISTEN_MODE",
     "RTC_SIGNAL",
     "RTC_HOST_UNAVAILABLE",
+    "HOST_AD_STATE",
     "RTC_ASSIGN",
     "RTC_PEER_LEFT",
     "RTC_RESET",
@@ -4342,6 +4479,9 @@ def main():
         elif mtype in ("RTC_SIGNAL", "RTC_HOST_UNAVAILABLE"):
             if _sync_server is not None:
                 _sync_server.handle_host_rtc_msg(msg)
+        elif mtype == "HOST_AD_STATE":
+            if _sync_server is not None:
+                _sync_server.set_host_ad_playing(bool(msg.get("adPlaying")))
         elif mtype == "SET_RPC_SETTINGS":
             changed = False
             for k in ("showSessionTimer", "showPaused", "showLyricsButton", "showPlaybackRate", "cleanTitles", "youtubeUseApp"):
