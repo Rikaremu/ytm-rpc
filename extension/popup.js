@@ -387,11 +387,29 @@ function makeSegmentedRow(title, desc, value, options, onChange) {
   return row;
 }
 
-function renderSettings() {
+function flashSavedBtn(btn, label) {
+  if (!btn) return;
+  const orig = btn.dataset.origText || btn.textContent || "Save";
+  btn.dataset.origText = orig;
+  btn.textContent = label || "Saved";
+  btn.classList.add("saved");
+  if (btn._saveTimer) clearTimeout(btn._saveTimer);
+  btn._saveTimer = setTimeout(() => {
+    btn._saveTimer = null;
+    btn.classList.remove("saved");
+    btn.textContent = orig;
+  }, 1300);
+}
+
+function renderSettings(scrollTargetId) {
+  const prevPanel = root.querySelector(".settings-panel");
+  const prevScroll = prevPanel ? prevPanel.scrollTop : 0;
+
   clearRoot();
   dot.className      = bridgeConnected ? "dot" : "dot warn";
   hdrSub.textContent = "Settings";
 
+  const wrap = el("div", "settings-wrap");
   const panel = el("div", "settings-panel");
 
   // Discord Status section
@@ -457,91 +475,103 @@ function renderSettings() {
     (v) => {
       settings.listenAlong = v;
       _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_ALONG", value: v });
-      renderSettings();
+      renderSettings(v ? "sec-sync-mode" : null);
     }
   ));
 
   // Sub-sections shown when Listen Along is enabled
   if (settings.listenAlong) {
-    // Sync Mode (YouTube Sync 0.05x+PLL vs Live Audio P2P WebRTC) with clear info box
-    const modeSec = el("div", "pw-settings");
-    const curMode = settings.listenAlongMode === "webrtc" ? "webrtc" : "youtube";
+    // Sync Mode (YouTube Sync 0.05x+PLL vs Live Audio P2P WebRTC) — updates in-place with zero scroll jump!
+    const modeSec = el("div", "pw-settings sub-reveal");
+    modeSec.id = "sec-sync-mode";
+    const modeDetails = el("div");
+    const renderModeDetails = (animate) => {
+      while (modeDetails.firstChild) modeDetails.removeChild(modeDetails.firstChild);
+      const curMode = settings.listenAlongMode === "webrtc" ? "webrtc" : "youtube";
+      const curBitrate = (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128;
+      const infoBox = el("div", "info-box" + (curMode === "webrtc" ? " webrtc" : "") + (animate ? " sub-reveal" : ""));
+      if (curMode === "webrtc") {
+        const titleRow = el("div", "info-box-title");
+        titleRow.appendChild(el("span", "info-box-dot"));
+        titleRow.appendChild(el("span", null, "Live Audio Stream (WebRTC P2P \u00b7 Beta)"));
+        infoBox.appendChild(titleRow);
+        infoBox.appendChild(el(
+          "div",
+          null,
+          `Captures your tab's audio and streams ${curBitrate} kbps Hi-Fi stereo Opus via a 1\u21924\u219216 peer relay tree. Syncs any speed (>2x), pitch/EQ, embed-blocked tracks, and skips listener ads.`
+        ));
+        infoBox.appendChild(el(
+          "div",
+          "info-box-note",
+          `Needs: ~${curBitrate}\u2013${curBitrate * 4} kbps host upload while playing + public STUN (direct P2P shares IP with room peers). Strict CGNAT/mobile listeners auto-fall back to YT Sync.`
+        ));
+      } else {
+        const titleRow = el("div", "info-box-title");
+        titleRow.appendChild(el("span", "info-box-dot"));
+        titleRow.appendChild(el("span", null, "YouTube Sync (0.05x + Smooth PLL \u00b7 Recommended)"));
+        infoBox.appendChild(titleRow);
+        infoBox.appendChild(el(
+          "div",
+          null,
+          "Friends load the track in YouTube's embed synced to your clock with ping compensation. Natively locks 0.05x speeds (1.15x, 1.65x) and smoothly nudges in-between speeds (e.g. 1.69x)."
+        ));
+        infoBox.appendChild(el(
+          "div",
+          "info-box-note",
+          "Needs: zero host upload bandwidth; works reliably behind any ISP/CGNAT. Uploader-blocked tracks show synced progress only."
+        ));
+      }
+      modeDetails.appendChild(infoBox);
+
+      if (curMode === "webrtc") {
+        const brWrap = el("div", "sub-seg-wrap" + (animate ? " sub-reveal" : ""));
+        const brRow = makeSegmentedRow(
+          "Audio Quality",
+          "Opus stereo bitrate (higher uses more upload)",
+          String(curBitrate),
+          [
+            { value: "96",  label: "96k" },
+            { value: "128", label: "128k" },
+            { value: "192", label: "192k" },
+          ],
+          (v) => {
+            const n = Number(v);
+            settings.rtcBitrate = (n === 96 || n === 192) ? n : 128;
+            _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_MODE", mode: "webrtc", bitrate: settings.rtcBitrate });
+            renderModeDetails(false);
+          }
+        );
+        brRow.style.padding = "0";
+        brRow.style.borderBottom = "none";
+        brWrap.appendChild(brRow);
+        modeDetails.appendChild(brWrap);
+      }
+    };
+
     const modeRow = makeSegmentedRow(
       "Sync Mode",
       "How listeners hear your music",
-      curMode,
+      settings.listenAlongMode === "webrtc" ? "webrtc" : "youtube",
       [
         { value: "youtube", label: "YT Sync" },
         { value: "webrtc",  label: "Live Audio" },
       ],
       (v) => {
         settings.listenAlongMode = v;
-        _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_MODE", mode: v });
-        renderSettings();
+        _br.runtime.sendMessage({
+          type: "POPUP_SET_LISTEN_MODE",
+          mode: v,
+          bitrate: (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128,
+        });
+        renderModeDetails(true);
+        modeSec.scrollIntoView({ block: "nearest", behavior: "smooth" });
       }
     );
     modeRow.style.padding = "0";
     modeRow.style.borderBottom = "none";
     modeSec.appendChild(modeRow);
-
-    const infoBox = el("div", "info-box" + (curMode === "webrtc" ? " webrtc" : ""));
-    const curBitrate = (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128;
-    if (curMode === "webrtc") {
-      const titleRow = el("div", "info-box-title");
-      titleRow.appendChild(el("span", "info-box-dot"));
-      titleRow.appendChild(el("span", null, "Live Audio Stream (WebRTC P2P \u00b7 Beta)"));
-      infoBox.appendChild(titleRow);
-      infoBox.appendChild(el(
-        "div",
-        null,
-        `Captures your tab's audio and streams ${curBitrate} kbps Hi-Fi stereo Opus via a 1\u21924\u219216 peer relay tree. Syncs any speed (>2x), pitch/EQ, embed-blocked tracks, and skips listener ads.`
-      ));
-      infoBox.appendChild(el(
-        "div",
-        "info-box-note",
-        `Needs: ~${curBitrate}\u2013${curBitrate * 4} kbps host upload while playing + public STUN (direct P2P shares IP with room peers). Strict CGNAT/mobile listeners auto-fall back to YT Sync.`
-      ));
-    } else {
-      const titleRow = el("div", "info-box-title");
-      titleRow.appendChild(el("span", "info-box-dot"));
-      titleRow.appendChild(el("span", null, "YouTube Sync (0.05x + Smooth PLL \u00b7 Recommended)"));
-      infoBox.appendChild(titleRow);
-      infoBox.appendChild(el(
-        "div",
-        null,
-        "Friends load the track in YouTube's embed synced to your clock with ping compensation. Natively locks 0.05x speeds (1.15x, 1.65x) and smoothly nudges in-between speeds (e.g. 1.69x)."
-      ));
-      infoBox.appendChild(el(
-        "div",
-        "info-box-note",
-        "Needs: zero host upload bandwidth; works reliably behind any ISP/CGNAT. Uploader-blocked tracks show synced progress only."
-      ));
-    }
-    modeSec.appendChild(infoBox);
-
-    if (curMode === "webrtc") {
-      const brWrap = el("div", "sub-seg-wrap");
-      const brRow = makeSegmentedRow(
-        "Audio Quality",
-        "Opus stereo bitrate (higher uses more upload)",
-        String(curBitrate),
-        [
-          { value: "96",  label: "96k" },
-          { value: "128", label: "128k" },
-          { value: "192", label: "192k" },
-        ],
-        (v) => {
-          const n = Number(v);
-          settings.rtcBitrate = (n === 96 || n === 192) ? n : 128;
-          _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_MODE", mode: "webrtc", bitrate: settings.rtcBitrate });
-          renderSettings();
-        }
-      );
-      brRow.style.padding = "0";
-      brRow.style.borderBottom = "none";
-      brWrap.appendChild(brRow);
-      modeSec.appendChild(brWrap);
-    }
+    renderModeDetails(false);
+    modeSec.appendChild(modeDetails);
     panel.appendChild(modeSec);
 
     // On-Screen Host Reactions toggle
@@ -595,6 +625,7 @@ function renderSettings() {
         hnStatus.className = "pw-status";
         hnStatus.textContent = "Cleared (anonymous room)";
       }
+      flashSavedBtn(hnSave, val ? "Saved" : "Cleared");
     };
     hnSave.addEventListener("click", applyHostName);
     hnInput.addEventListener("keydown", (ev) => {
@@ -607,6 +638,7 @@ function renderSettings() {
     panel.appendChild(hnSec);
     // Room Password
     const pwSec = el("div", "pw-settings");
+    pwSec.id = "sec-room-pw";
     const pwTop = el("div", "pw-toggle-row");
     const pwLbl = el("div");
     pwLbl.appendChild(el("div", "setting-name", "Room Password"));
@@ -622,7 +654,7 @@ function renderSettings() {
         enabled: settings.roomPasswordEnabled,
         password: settings.roomPassword || "",
       });
-      renderSettings();
+      renderSettings(settings.roomPasswordEnabled ? "sec-room-pw" : null);
     });
     pwTog.appendChild(pwCb);
     pwTog.appendChild(el("span", "slider"));
@@ -674,6 +706,7 @@ function renderSettings() {
           statusEl.className = "pw-status";
           statusEl.textContent = "Empty password: room is currently unlocked";
         }
+        flashSavedBtn(saveBtn, val ? "Saved" : "Cleared");
       };
 
       saveBtn.addEventListener("click", applyPassword);
@@ -694,6 +727,7 @@ function renderSettings() {
 
     // Custom Cloudflare Tunnel
     const ctSec = el("div", "pw-settings");
+    ctSec.id = "sec-custom-tunnel";
     const ctTop = el("div", "pw-toggle-row");
     const ctLbl = el("div");
     ctLbl.appendChild(el("div", "setting-name", "Custom Tunnel"));
@@ -710,7 +744,7 @@ function renderSettings() {
         url: settings.customTunnelUrl || "",
         token: settings.customTunnelToken || "",
       });
-      renderSettings();
+      renderSettings(settings.customTunnelEnabled ? "sec-custom-tunnel" : null);
     });
     ctTog.appendChild(ctCb);
     ctTog.appendChild(el("span", "slider"));
@@ -782,6 +816,7 @@ function renderSettings() {
         });
         ctStatus.className = "pw-status active";
         ctStatus.textContent = "Saved! Restarting tunnel with " + u;
+        flashSavedBtn(ctSave, "Saved");
       };
 
       ctSave.addEventListener("click", applyTunnel);
@@ -809,11 +844,12 @@ function renderSettings() {
     (v) => {
       settings.youtubeEnabled = v;
       _br.runtime.sendMessage({ type: "POPUP_SET_YOUTUBE", value: v });
-      renderSettings();
+      renderSettings(v ? "sec-yt-support" : null);
     }
   ));
   if (settings.youtubeEnabled) {
-    const ytAppSec = el("div", "pw-settings");
+    const ytAppSec = el("div", "pw-settings sub-reveal");
+    ytAppSec.id = "sec-yt-support";
     const ytAppRow = makeSegmentedRow(
       "App Name",
       "Discord header for youtube.com",
@@ -829,7 +865,7 @@ function renderSettings() {
     ytAppSec.appendChild(ytAppRow);
     panel.appendChild(ytAppSec);
 
-    const ytActSec = el("div", "pw-settings");
+    const ytActSec = el("div", "pw-settings sub-reveal");
     const ytActRow = makeSegmentedRow(
       "Activity Type",
       "Status verb for YouTube videos",
@@ -851,15 +887,28 @@ function renderSettings() {
     "Tip: You can bind Play/Pause, Skip & Toggle RPC hotkeys in your browser's extension shortcuts."
   ));
 
+  const bar = el("div", "settings-bar");
   const backBtn = el("button", "ctrl-btn ctrl-small", "\u2190 Back");
-  backBtn.style.marginTop = "10px";
+  backBtn.type = "button";
   backBtn.addEventListener("click", () => {
     showSettings = false;
     redraw();
   });
-  panel.appendChild(backBtn);
+  bar.appendChild(backBtn);
+  bar.appendChild(el("span", "settings-esc", "Esc to close"));
 
-  root.appendChild(panel);
+  wrap.appendChild(panel);
+  wrap.appendChild(bar);
+  root.appendChild(wrap);
+
+  // Restore exact scroll offset so toggling sections never throws the user back to the top
+  panel.scrollTop = prevScroll;
+  if (scrollTargetId) {
+    const targetEl = document.getElementById(scrollTargetId);
+    if (targetEl) {
+      targetEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
 }
 
 // Render helpers
@@ -928,7 +977,7 @@ function renderEmpty(cleared) {
     wrap.appendChild(emptyIcon);
     wrap.appendChild(el("div", null, "No song playing"));
     const hint = el("div", null, "Open YouTube Music and play a track");
-    hint.style.marginTop = "5px"; hint.style.fontSize = "10px"; hint.style.color = "#555";
+    hint.style.marginTop = "5px"; hint.style.fontSize = "11px"; hint.style.color = "#8e8e8e";
     wrap.appendChild(hint);
     root.appendChild(wrap);
   }
@@ -962,7 +1011,7 @@ function renderError() {
   wrap.appendChild(errIcon);
   wrap.appendChild(el("div", null, "Background service unavailable"));
   const hint = el("div", null, "Reload the extension or click Retry below");
-  hint.style.marginTop = "5px"; hint.style.fontSize = "10px"; hint.style.color = "#555";
+  hint.style.marginTop = "5px"; hint.style.fontSize = "11px"; hint.style.color = "#8e8e8e";
   wrap.appendChild(hint);
   root.appendChild(wrap);
   const ctrl = el("div", "controls");
