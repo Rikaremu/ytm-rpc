@@ -101,7 +101,9 @@ LISTENER_HTML = r"""<!DOCTYPE html>
 <link rel="preconnect" href="https://i.ytimg.com">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0d0d0d;color:#e0e0e0;min-height:100vh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;padding:16px;position:relative;overflow-x:hidden;}
+::selection{background:rgba(255,42,42,.32);color:#fff}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0d0d0d;color:#e4e4e4;min-height:100vh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;padding:16px;position:relative;overflow-x:hidden;caret-color:#ff3333;}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #ff4747;outline-offset:2px}
 .bg-wrap{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:#0d0d0d;}
 #bg-art{width:100%;height:100%;object-fit:cover;filter:blur(52px) saturate(1.45) brightness(.42);transform:scale(1.22);opacity:0;transition:opacity .7s ease;}
 #bg-art.visible{opacity:1;}
@@ -116,31 +118,32 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .art-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:64px;color:#1e1e1e}
 .pulse-ring{position:absolute;inset:0;box-shadow:inset 0 0 0 2px rgba(255,42,42,.55),inset 0 0 24px rgba(255,42,42,.22);opacity:0;transition:opacity .4s;pointer-events:none;}
 .pulse-ring.playing{animation:pulseGlow 2.4s ease-in-out infinite;}
+.pulse-ring.beat-live{animation:none!important;transition:opacity 75ms linear;}
 @keyframes pulseGlow{0%,100%{opacity:.35}50%{opacity:.95}}
 .body{padding:16px 18px 18px}
 .conn-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
-.conn{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;border-radius:4px}
-.conn.connected{background:#1a3320;color:#1db954}
-.conn.connecting{background:#1f1f1f;color:#555}
-.conn.error{background:#2a1111;color:#ed4245}
-.mode-pill{display:none;font-size:9px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;padding:3px 7px;border-radius:4px;background:#182436;color:#7ec0ff;margin-left:6px}
+.conn{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;padding:3px 8px;border-radius:4px}
+.conn.connected{background:#1a3320;color:#27d466}
+.conn.connecting{background:#1f1f1f;color:#969696}
+.conn.error{background:#2a1111;color:#ff6b6e}
+.mode-pill{display:none;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:3px 7px;border-radius:4px;background:#182436;color:#7ec0ff;margin-left:6px}
 .mode-pill.live-audio{display:inline-block;background:#162921;color:#3de085}
-.mode-pill.fallback{display:inline-block;background:#2a2010;color:#f0b859}
+.mode-pill.fallback{display:inline-block;background:#2a2010;color:#f3bf66}
 .conn-left{display:flex;align-items:center;min-width:0}
-.host-tag{display:none;font-size:11px;color:#9a9a9a;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:48%}
+.host-tag{display:none;font-size:11.5px;color:#adadad;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:48%}
 .host-tag.show{display:block}
 .song{font-size:17px;font-weight:700;color:#fff;line-height:1.3;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.artist{font-size:12px;color:#999;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.artist{font-size:12.5px;color:#a8a8a8;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prog-bg{height:4px;border-radius:2px;background:#2a2a2a;margin-bottom:4px}
 .prog-fill{height:100%;border-radius:2px;background:linear-gradient(90deg,#ff1a1a,#ff6b35);width:0;transition:width .25s linear}
-.times{display:flex;justify-content:space-between;font-size:10px;color:#888;font-variant-numeric:tabular-nums}
-.sync-status{font-size:11px;color:#888;text-align:center;margin-top:10px;padding-top:10px;border-top:1px solid #1e1e1e}
-.sync-status.playing{color:#1db954}
-.sync-status.paused{color:#aaa}
-.dbg{font-size:10px;color:#888;text-align:center;margin-top:5px;font-variant-numeric:tabular-nums}
-.drift-ok{color:#1db954}
-.drift-warn{color:#e8a838}
-.drift-bad{color:#ed4245}
+.times{display:flex;justify-content:space-between;font-size:11px;color:#9e9e9e;font-variant-numeric:tabular-nums}
+.sync-status{font-size:11.5px;color:#a6a6a6;text-align:center;margin-top:10px;padding-top:10px;border-top:1px solid #1e1e1e}
+.sync-status.playing{color:#27d466}
+.sync-status.paused{color:#b8b8b8}
+.dbg{font-size:11px;color:#9e9e9e;text-align:center;margin-top:5px;font-variant-numeric:tabular-nums}
+.drift-ok{color:#27d466}
+.drift-warn{color:#f0b548}
+.drift-bad{color:#ff6b6e}
 .live-pill{color:#ff3333;font-weight:700;letter-spacing:.4px}
 .prog-fill.live{width:100%!important;background:linear-gradient(90deg,#cc0000,#ff3333,#ff5252)}
 .btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:10px;padding:9px;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none;transition:background .15s,border-color .15s,color .15s}
@@ -153,7 +156,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .toolbar .btn{margin-top:0;flex:1;padding:8px 8px;}
 .resync-btn{flex:0 0 auto!important;width:auto!important;padding:8px 9px!important;font-size:11px;}
 .resync-btn.ok{background:#1a3320;color:#1db954;border-color:#264d31;}
-.shortcuts-hint{font-size:10px;color:rgba(255,255,255,.72);text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.85);background:rgba(13,13,13,.45);padding:4px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.07);backdrop-filter:blur(6px);}
+.shortcuts-hint{font-size:11px;color:rgba(255,255,255,.78);text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.85);background:rgba(13,13,13,.45);padding:4px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.08);backdrop-filter:blur(6px);}
 .vol-wrap{display:flex;align-items:center;gap:6px;background:#1b1b1b;border:1px solid #262626;border-radius:8px;padding:5px 9px;}
 .vol-btn{background:none;border:none;color:#ccc;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:2px;}
 .vol-btn:hover{color:#fff;}
@@ -166,7 +169,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .join-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-top:6px;padding:12px 28px;background:#ff1a1a;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;letter-spacing:.2px;transition:background .15s;}
 .join-btn:hover{background:#e00;}
 .join-btn:disabled{opacity:.6;cursor:wait;}
-.join-hint{font-size:10px;color:#555;text-align:center;}
+.join-hint{font-size:11px;color:#969696;text-align:center;}
 .pw-box{display:none;flex-direction:column;align-items:center;gap:8px;width:100%;max-width:260px;}
 .pw-box.show{display:flex;}
 .pw-input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #303030;background:#161616;color:#fff;font-size:13px;outline:none;text-align:center;transition:border-color .15s;}
@@ -186,19 +189,42 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .react-btn:disabled{opacity:.45;cursor:not-allowed;transform:none;}
 .queue-box{display:none;margin-top:10px;border-top:1px solid #1e1e1e;padding-top:8px;}
 .queue-box.show{display:block;}
-.queue-toggle{width:100%;background:none;border:none;color:#888;font-size:11px;font-weight:700;letter-spacing:.3px;display:flex;align-items:center;justify-content:space-between;padding:4px 2px;cursor:pointer;}
-.queue-toggle:hover{color:#ddd;}
+.queue-toggle{width:100%;background:none;border:none;color:#a8a8a8;font-size:11px;font-weight:700;letter-spacing:.3px;display:flex;align-items:center;justify-content:space-between;padding:4px 2px;cursor:pointer;}
+.queue-toggle:hover{color:#fff;}
 .queue-list{display:none;margin-top:6px;max-height:165px;overflow-y:auto;padding-right:2px;}
 .queue-list::-webkit-scrollbar{width:5px;}
-.queue-list::-webkit-scrollbar-thumb{background:#2a2a2a;border-radius:4px;}
+.queue-list::-webkit-scrollbar-thumb{background:#343434;border-radius:4px;}
 .queue-box.open .queue-list{display:block;}
 .queue-item{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;font-size:11px;}
 .queue-item:nth-child(odd){background:#181818;}
-.queue-idx{color:#555;font-size:10px;width:14px;text-align:right;flex-shrink:0;font-variant-numeric:tabular-nums;}
+.queue-idx{color:#8e8e8e;font-size:11px;width:16px;text-align:right;flex-shrink:0;font-variant-numeric:tabular-nums;}
 .queue-meta{flex:1;min-width:0;}
-.queue-title{color:#ddd;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.queue-artist{color:#777;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.queue-dur{color:#555;font-size:10px;flex-shrink:0;font-variant-numeric:tabular-nums;}
+.queue-title{color:#e6e6e6;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.queue-artist{color:#9e9e9e;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.queue-dur{color:#909090;font-size:11px;flex-shrink:0;font-variant-numeric:tabular-nums;}
+.tune-box{margin-top:10px;border-top:1px solid #1e1e1e;padding-top:8px;}
+.tune-body{display:none;margin-top:8px;padding:10px;border-radius:8px;background:#161616;border:1px solid #262626;flex-direction:column;gap:10px;}
+.tune-box.open .tune-body{display:flex;}
+.tune-row{display:flex;flex-direction:column;gap:5px;}
+.tune-row-top{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.tune-label{font-size:11.5px;font-weight:600;color:#e6e6e6;}
+.tune-val-wrap{display:flex;align-items:center;gap:6px;}
+.tune-val{font-size:11px;font-weight:700;color:#27d466;font-variant-numeric:tabular-nums;min-width:48px;text-align:right;}
+.tune-reset{background:#222;border:1px solid #343434;color:#d6d6d6;font-size:11px;font-weight:600;padding:3px 8px;border-radius:5px;cursor:pointer;transition:background .15s,color .15s;}
+.tune-reset:hover{background:#2e2e2e;color:#fff;}
+.tune-slider{width:100%;accent-color:#1db954;cursor:pointer;height:4px;}
+.tune-help{font-size:11px;color:#989898;line-height:1.35;}
+.tune-switch-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:8px;border-top:1px solid #222;}
+.mini-toggle{position:relative;display:inline-block;width:32px;height:18px;flex-shrink:0;}
+.mini-toggle input{opacity:0;width:0;height:0;}
+.mini-slider{position:absolute;cursor:pointer;inset:0;background:#2c2c2c;border-radius:18px;transition:background .2s;}
+.mini-slider:before{content:"";position:absolute;width:12px;height:12px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:transform .2s;}
+.mini-toggle input:checked + .mini-slider{background:#1db954;}
+.mini-toggle input:checked + .mini-slider:before{transform:translateX(14px);}
+@media (prefers-reduced-motion: reduce){
+  .pulse-ring.playing,.react-float{animation:none!important;}
+  *{transition-duration:.01ms!important;}
+}
 </style>
 </head>
 <body>
@@ -251,8 +277,34 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
       <button type="button" class="react-btn" data-emoji="&#129327;" title="Mind blown">&#129327;</button>
     </div>
     <div class="queue-box" id="queue-box">
-      <button type="button" class="queue-toggle" id="queue-toggle"><span id="queue-label">Up Next</span><span id="queue-arrow">&#9662;</span></button>
+      <button type="button" class="queue-toggle" id="queue-toggle" aria-expanded="false"><span id="queue-label">Up Next</span><span id="queue-arrow">&#9662;</span></button>
       <div class="queue-list" id="queue-list"></div>
+    </div>
+    <div class="tune-box" id="tune-box">
+      <button type="button" class="queue-toggle" id="tune-toggle" aria-expanded="false"><span id="tune-label">Sync &amp; Audio Options</span><span id="tune-arrow">&#9662;</span></button>
+      <div class="tune-body" id="tune-body">
+        <div class="tune-row">
+          <div class="tune-row-top">
+            <label class="tune-label" id="offset-label" for="offset-slider">Sync Offset</label>
+            <div class="tune-val-wrap">
+              <span class="tune-val" id="offset-val">0 ms</span>
+              <button type="button" class="tune-reset" id="offset-reset">Reset</button>
+            </div>
+          </div>
+          <input id="offset-slider" class="tune-slider" type="range" min="-500" max="500" step="10" value="0" aria-label="Personal sync offset in milliseconds">
+          <div class="tune-help" id="offset-help">Shift + for Bluetooth lag &middot; &minus; if ahead of host</div>
+        </div>
+        <div class="tune-switch-row">
+          <div>
+            <div class="tune-label">Beat Glow</div>
+            <div class="tune-help">Pulse album ring with Live Audio beat</div>
+          </div>
+          <label class="mini-toggle" aria-label="Toggle beat-reactive album glow">
+            <input type="checkbox" id="beat-toggle" checked>
+            <span class="mini-slider"></span>
+          </label>
+        </div>
+      </div>
     </div>
     <a id="open-link" class="btn btn-red" href="https://music.youtube.com" target="_blank" rel="noopener noreferrer">Open in YouTube Music &#8599;</a>
   </div>
@@ -262,7 +314,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
   <a href="https://github.com/Rikaremu/ytm-rpc" target="_blank" rel="noopener noreferrer" title="YTM-RPC on GitHub" aria-label="GitHub"><svg viewBox="0 0 24 24"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg><span>GitHub</span></a>
   <a href="https://buymeacoffee.com/rikarem" target="_blank" rel="noopener noreferrer" title="Support on Buy Me a Coffee" aria-label="Buy Me a Coffee"><svg viewBox="0 0 24 24"><path d="M18.5 5H4a1 1 0 0 0-1 1v7a6 6 0 0 0 6 6h4a6 6 0 0 0 5.65-4H19a3.5 3.5 0 0 0 0-7h-.5V6a1 1 0 0 0-1-1zm.5 8h-.1a6.1 6.1 0 0 0 .1-1V9.5h.5a1.5 1.5 0 0 1 0 3.5H19zM5 20h12a1 1 0 0 1 0 2H5a1 1 0 0 1 0-2z"/></svg><span>Coffee</span></a>
 </div>
-<div class="shortcuts-hint">Keys: M mute &middot; V video &middot; R resync &middot; 1&ndash;6 react</div>
+<div class="shortcuts-hint">Keys: M mute &middot; V video &middot; R resync &middot; T tune &middot; 1&ndash;6 react</div>
 <script>
 var player=null,playerReady=false,currentVid=null,pendingState=null,evtCount=0;
 var localCur=0,localDur=0,localPaused=true,localLive=false,localSource='ytmusic',hostRate=1,localTs=performance.now(),joined=false;
@@ -271,29 +323,222 @@ var pendingBufferSync=false,lastSeekAt=0,activeRate=1,embedFailed=false;
 var videoMode=false,userModeChoice=null,savedVol=100,isMuted=false;
 var authRequired=false,authed=true,wantsJoin=false,sessionPw='';
 var lastReactSent=0,lastQueueSig='',wsConnected=false,listenerCount=0,hostName='';
-var listenMode='youtube',lastAppliedState=null;
-var rtcAudio=document.getElementById('rtc-audio');
+var listenMode='youtube',rtcBitrateKbps=128,lastAppliedState=null;
+var rtcAudio=document.getElementById('rtc-audio'),rtcAudioUnlocked=false;
+var SILENT_WAV_URI='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
 var rtcParentPc=null,rtcParentId=null,rtcRemoteStream=null,rtcChildPcs={},rtcActive=false,rtcFallback=false,rtcFallbackReason='',rtcConnectTimer=null,rtcRetries=0;
+var rtcStatsTimer=null,rtcStatsPrev=null,rtcStats={rttMs:null,bufMs:null,kbps:null},lastRtcResyncAt=0,rtcFlushTimer=null;
+var RTC_BASE_BUF_MS=80;
 var RTC_ICE_CFG={iceServers:[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}]};
 var rateStep=0.05,requestedRate=1,rateCheckTimer=null;
+var wsPingTimer=null,wsRttSamples=[],wsRttMs=null;
+var reducedMotion=false;
+try{reducedMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(_){}
+var userOffsetMs=0,rtcExtraBufMs=0,beatGlowEnabled=!reducedMotion;
+try{
+  var so=parseInt(localStorage.getItem('ytmrpc_offset_ms'),10);
+  if(Number.isFinite(so))userOffsetMs=Math.max(-500,Math.min(500,Math.round(so/10)*10));
+  var sb=parseInt(localStorage.getItem('ytmrpc_rtc_buf_ms'),10);
+  if(Number.isFinite(sb))rtcExtraBufMs=Math.max(0,Math.min(500,Math.round(sb/10)*10));
+  var bg=localStorage.getItem('ytmrpc_beat_glow');
+  if(bg==='0')beatGlowEnabled=false;
+  else if(bg==='1')beatGlowEnabled=true;
+}catch(_){}
+var beatCtx=null,beatSrc=null,beatAnalyser=null,beatBins=null;
 
-function preferStereoOpus(sdp){
+function sanitizeRtcBitrate(v){
+  var n=Number(v);
+  return (n===96||n===192)?n:128;
+}
+
+function enableHiFiOpus(sdp,bitrateBps){
   if(!sdp||typeof sdp!=='string')return sdp;
   var m=sdp.match(/a=rtpmap:(\d+)\s+opus\/48000\/2/i);
   if(!m)return sdp;
-  var pt=m[1],re=new RegExp('(a=fmtp:'+pt+'\\s+[^\\r\\n]+)');
-  var params='stereo=1;sprop-stereo=1;maxaveragebitrate=128000;usedtx=0';
-  if(re.test(sdp)){
-    return sdp.replace(re,function(line){
-      var out=line;
-      if(out.indexOf('stereo=')<0)out+=';stereo=1';
-      if(out.indexOf('sprop-stereo=')<0)out+=';sprop-stereo=1';
-      if(out.indexOf('maxaveragebitrate=')<0)out+=';maxaveragebitrate=128000';
-      if(out.indexOf('usedtx=')<0)out+=';usedtx=0';
-      return out;
+  var pt=m[1],bps=Number(bitrateBps)||128000;
+  var desired='stereo=1;sprop-stereo=1;maxaveragebitrate='+bps+';usedtx=0;cbr=0;useinbandfec=1';
+  var fmtpRe=new RegExp('a=fmtp:'+pt+'\\s+([^\\r\\n]+)');
+  if(fmtpRe.test(sdp)){
+    return sdp.replace(fmtpRe,function(_m,existing){
+      var parts=existing.split(';'),kept=[];
+      for(var i=0;i<parts.length;i++){
+        var p=parts[i].trim();
+        if(p&&!/^(stereo|sprop-stereo|maxaveragebitrate|usedtx|cbr|useinbandfec)=/i.test(p))kept.push(p);
+      }
+      return 'a=fmtp:'+pt+' '+(kept.length?kept.join(';')+';':'')+desired;
     });
   }
-  return sdp.replace(new RegExp('(a=rtpmap:'+pt+'\\s+opus\\/48000\\/2[^\\r\\n]*)'),'$1\r\na=fmtp:'+pt+' '+params);
+  return sdp.replace(new RegExp('(a=rtpmap:'+pt+'\\s+opus\\/48000\\/2[^\\r\\n]*)'),'$1\r\na=fmtp:'+pt+' '+desired);
+}
+
+function applySenderBitrate(pc){
+  if(!pc||!pc.getSenders)return;
+  var maxBitrate=rtcBitrateKbps*1000;
+  var senders=pc.getSenders();
+  for(var i=0;i<senders.length;i++){
+    var s=senders[i];
+    if(!s.track||s.track.kind!=='audio'||!s.getParameters)continue;
+    try{
+      var params=s.getParameters()||{};
+      if(!Array.isArray(params.encodings)||!params.encodings.length)params.encodings=[{}];
+      params.encodings[0].maxBitrate=maxBitrate;
+      var pr=s.setParameters(params);
+      if(pr&&pr.catch)pr.catch(function(){});
+    }catch(_){}
+  }
+}
+
+function applyRtcBufferTarget(ms){
+  var supported=false;
+  if(!rtcParentPc||!rtcParentPc.getReceivers)return false;
+  var clamped=Math.max(20,Math.min(1000,Number(ms)||RTC_BASE_BUF_MS));
+  var recs=rtcParentPc.getReceivers();
+  for(var i=0;i<recs.length;i++){
+    var r=recs[i];
+    if(!r.track||r.track.kind!=='audio')continue;
+    try{if('jitterBufferTarget' in r){r.jitterBufferTarget=clamped;supported=true;}}catch(_){}
+    try{if('playoutDelayHint' in r){r.playoutDelayHint=clamped/1000;supported=true;}}catch(_){}
+  }
+  return supported;
+}
+
+function unlockRtcAudioSink(){
+  if(rtcAudioUnlocked||!rtcAudio||rtcAudio.srcObject)return;
+  rtcAudioUnlocked=true;
+  try{
+    rtcAudio.muted=true;
+    rtcAudio.src=SILENT_WAV_URI;
+    var p=rtcAudio.play();
+    var done=function(){
+      if(!rtcAudio.srcObject){
+        try{rtcAudio.pause();rtcAudio.removeAttribute('src');rtcAudio.load();}catch(_){}
+        applyVolume();
+      }
+    };
+    if(p&&p.then)p.then(done,done);
+    else done();
+  }catch(_){}
+}
+
+function stopBeatAnalyser(){
+  if(beatSrc){try{beatSrc.disconnect();}catch(_){}beatSrc=null;}
+  if(beatCtx){try{beatCtx.close();}catch(_){}beatCtx=null;}
+  beatAnalyser=null;beatBins=null;
+  var pr=qs('#pulse');
+  if(pr){pr.classList.remove('beat-live');pr.style.opacity='';pr.style.boxShadow='';}
+}
+
+function startBeatAnalyser(stream){
+  stopBeatAnalyser();
+  if(!beatGlowEnabled||reducedMotion||!stream)return;
+  var AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return;
+  try{
+    beatCtx=new AC();
+    beatSrc=beatCtx.createMediaStreamSource(stream);
+    beatAnalyser=beatCtx.createAnalyser();
+    beatAnalyser.fftSize=64;
+    beatAnalyser.smoothingTimeConstant=0.72;
+    beatSrc.connect(beatAnalyser); // read-only tap, never connected to destination
+    beatBins=new Uint8Array(beatAnalyser.frequencyBinCount);
+    if(beatCtx.state==='suspended'&&beatCtx.resume)beatCtx.resume().catch(function(){});
+  }catch(_){stopBeatAnalyser();}
+}
+
+function updateBeatGlowFrame(){
+  var pr=qs('#pulse');
+  if(!pr)return;
+  if(!beatGlowEnabled||reducedMotion||!rtcActive||!isUsingLiveAudio()||localPaused||!beatAnalyser||!beatBins){
+    if(pr.classList.contains('beat-live')){
+      pr.classList.remove('beat-live');pr.style.opacity='';pr.style.boxShadow='';
+    }
+    return;
+  }
+  if(beatCtx&&beatCtx.state==='suspended'&&beatCtx.resume){beatCtx.resume().catch(function(){});}
+  beatAnalyser.getByteFrequencyData(beatBins);
+  var sum=0,n=Math.min(10,beatBins.length);
+  for(var i=0;i<n;i++)sum+=beatBins[i];
+  var energy=(n>0?sum/(n*255):0);
+  var op=Math.min(0.96,0.22+energy*0.85);
+  var glow=Math.round(14+energy*28);
+  pr.classList.add('beat-live');
+  pr.style.opacity=op.toFixed(2);
+  pr.style.boxShadow='inset 0 0 0 2px rgba(255,48,48,'+(0.42+energy*0.5).toFixed(2)+'),inset 0 0 '+glow+'px rgba(255,48,48,'+(0.16+energy*0.34).toFixed(2)+')';
+}
+
+function startRtcStatsPoller(){
+  if(rtcStatsTimer){clearInterval(rtcStatsTimer);rtcStatsTimer=null;}
+  rtcStatsPrev=null;
+  rtcStats={rttMs:null,bufMs:null,kbps:null};
+  rtcStatsTimer=setInterval(function(){
+    if(!rtcParentPc||!rtcActive||!rtcParentPc.getStats)return;
+    rtcParentPc.getStats().then(function(report){
+      if(!rtcParentPc||!rtcActive)return;
+      var rtt=null,bytes=null,ts=null,jbDelay=null,jbCount=null;
+      report.forEach(function(st){
+        if(st.type==='candidate-pair'&&st.state==='succeeded'&&(st.nominated||st.selected)){
+          if(typeof st.currentRoundTripTime==='number')rtt=Math.round(st.currentRoundTripTime*1000);
+        }
+        if(st.type==='inbound-rtp'&&(st.kind==='audio'||st.mediaType==='audio')){
+          if(typeof st.bytesReceived==='number'){bytes=st.bytesReceived;ts=st.timestamp;}
+          if(typeof st.jitterBufferDelay==='number'&&typeof st.jitterBufferEmittedCount==='number'){
+            jbDelay=st.jitterBufferDelay;jbCount=st.jitterBufferEmittedCount;
+          }
+        }
+      });
+      if(rtt!==null)rtcStats.rttMs=rtt;
+      if(bytes!==null&&ts!==null&&rtcStatsPrev&&ts>rtcStatsPrev.ts){
+        var dtSec=(ts-rtcStatsPrev.ts)/1000;
+        var dBytes=Math.max(0,bytes-rtcStatsPrev.bytes);
+        if(dtSec>0.2)rtcStats.kbps=Math.round((dBytes*8)/(dtSec*1000));
+        if(jbDelay!==null&&jbCount!==null&&rtcStatsPrev.jbCount!==null&&jbCount>rtcStatsPrev.jbCount){
+          rtcStats.bufMs=Math.round(((jbDelay-rtcStatsPrev.jbDelay)/(jbCount-rtcStatsPrev.jbCount))*1000);
+        }
+      }
+      if(bytes!==null&&ts!==null){
+        rtcStatsPrev={bytes:bytes,ts:ts,jbDelay:jbDelay,jbCount:jbCount};
+      }
+      updateDebugReadout();
+    }).catch(function(){});
+  },2000);
+}
+
+function renderTuneControls(){
+  var lbl=qs('#offset-label'),sl=qs('#offset-slider'),val=qs('#offset-val'),help=qs('#offset-help'),bt=qs('#beat-toggle');
+  var liveAudio=isUsingLiveAudio();
+  if(lbl)lbl.textContent=liveAudio?'Extra Audio Buffer':'Sync Offset';
+  if(sl){
+    if(liveAudio){
+      sl.min='0';sl.max='500';sl.step='10';sl.value=String(rtcExtraBufMs);
+      if(val)val.textContent='+'+rtcExtraBufMs+' ms';
+      if(help)help.textContent='Adds jitter cushion for flaky Wi-Fi (0 ms = lowest latency)';
+    } else {
+      sl.min='-500';sl.max='500';sl.step='10';sl.value=String(userOffsetMs);
+      if(val)val.textContent=(userOffsetMs>0?'+':'')+userOffsetMs+' ms';
+      if(help)help.textContent='Shift + for Bluetooth lag \u00b7 \u2212 if ahead of host';
+    }
+  }
+  if(bt)bt.checked=beatGlowEnabled;
+}
+
+function sendWsPing(){
+  if(!ws||ws.readyState!==1)return;
+  try{ws.send(JSON.stringify({type:'PING',t:Math.round(performance.now())}));}catch(_){}
+}
+
+function recordWsPong(sentAt){
+  if(typeof sentAt!=='number'||!Number.isFinite(sentAt))return;
+  var rtt=performance.now()-sentAt;
+  if(rtt<0||rtt>6000)return;
+  wsRttSamples.push(rtt);
+  if(wsRttSamples.length>5)wsRttSamples.shift();
+  var sorted=wsRttSamples.slice().sort(function(a,b){return a-b;});
+  wsRttMs=Math.round(sorted[Math.floor(sorted.length/2)]);
+}
+
+function getNetLeadSec(){
+  if(wsRttMs===null)return 0;
+  return Math.min(1.5,Math.max(0,(wsRttMs/2)/1000));
 }
 
 function isUsingLiveAudio(){
@@ -325,6 +570,11 @@ function renderModePill(){
 
 function teardownRtc(sendLeave){
   if(rtcConnectTimer){clearTimeout(rtcConnectTimer);rtcConnectTimer=null;}
+  if(rtcStatsTimer){clearInterval(rtcStatsTimer);rtcStatsTimer=null;}
+  if(rtcFlushTimer){clearTimeout(rtcFlushTimer);rtcFlushTimer=null;}
+  rtcStatsPrev=null;
+  rtcStats={rttMs:null,bufMs:null,kbps:null};
+  stopBeatAnalyser();
   if(rtcParentPc){try{rtcParentPc.close();}catch(_){}rtcParentPc=null;}
   rtcParentId=null;
   for(var cid in rtcChildPcs){
@@ -338,6 +588,7 @@ function teardownRtc(sendLeave){
   if(rtcAudio){try{rtcAudio.pause();rtcAudio.srcObject=null;}catch(_){}}
   if(sendLeave&&ws&&ws.readyState===1){try{ws.send(JSON.stringify({type:'RTC_LEAVE'}));}catch(_){}}
   renderModePill();
+  renderTuneControls();
 }
 
 function fallbackToYouTube(reason){
@@ -417,6 +668,7 @@ function createRtcAnswerer(parentId){
     if(rtcConnectTimer){clearTimeout(rtcConnectTimer);rtcConnectTimer=null;}
     if(player&&playerReady){try{player.pauseVideo();}catch(_){}}
     if(rtcAudio){
+      try{rtcAudio.removeAttribute('src');}catch(_){}
       rtcAudio.srcObject=stream;
       applyVolume();
       var pr=rtcAudio.play();
@@ -427,7 +679,11 @@ function createRtcAnswerer(parentId){
         });
       }
     }
+    applyRtcBufferTarget(RTC_BASE_BUF_MS+rtcExtraBufMs);
+    startRtcStatsPoller();
+    startBeatAnalyser(stream);
     renderModePill();
+    renderTuneControls();
     var ss=qs('#sync');
     if(ss){ss.textContent=syncStatusText();ss.className='sync-status '+(localPaused?'paused':'playing');}
     if(ws&&ws.readyState===1){try{ws.send(JSON.stringify({type:'RTC_READY'}));}catch(_){}}
@@ -457,7 +713,11 @@ function createRtcRelayOfferer(childId){
   pc._pendingIce=[];
   rtcChildPcs[childId]=pc;
   var tracks=rtcRemoteStream.getAudioTracks();
-  for(var i=0;i<tracks.length;i++){try{pc.addTrack(tracks[i],rtcRemoteStream);}catch(_){}}
+  for(var i=0;i<tracks.length;i++){
+    try{if('contentHint' in tracks[i])tracks[i].contentHint='music';}catch(_){}
+    try{pc.addTrack(tracks[i],rtcRemoteStream);}catch(_){}
+  }
+  applySenderBitrate(pc);
   pc.onicecandidate=function(ev){
     if(ev.candidate&&ws&&ws.readyState===1){
       try{ws.send(JSON.stringify({type:'RTC_SIGNAL',to:childId,signal:{candidate:ev.candidate.toJSON?ev.candidate.toJSON():{candidate:ev.candidate.candidate,sdpMid:ev.candidate.sdpMid,sdpMLineIndex:ev.candidate.sdpMLineIndex}}}));}catch(_){}
@@ -469,7 +729,7 @@ function createRtcRelayOfferer(childId){
     }
   };
   pc.createOffer({offerToReceiveAudio:false,offerToReceiveVideo:false}).then(function(offer){
-    offer.sdp=preferStereoOpus(offer.sdp);
+    offer.sdp=enableHiFiOpus(offer.sdp,rtcBitrateKbps*1000);
     return pc.setLocalDescription(offer).then(function(){return offer;});
   }).then(function(offer){
     if(ws&&ws.readyState===1){
@@ -483,12 +743,13 @@ function handleRtcSignal(fromId,sig){
   if(fromId===rtcParentId&&rtcParentPc){
     var ppc=rtcParentPc;
     if(sig.sdp&&sig.sdp.type==='offer'){
-      ppc.setRemoteDescription(new RTCSessionDescription(sig.sdp)).then(function(){
+      var mungedOffer={type:'offer',sdp:enableHiFiOpus(sig.sdp.sdp,rtcBitrateKbps*1000)};
+      ppc.setRemoteDescription(new RTCSessionDescription(mungedOffer)).then(function(){
         ppc._remoteSet=true;
         flushPendingIce(ppc);
         return ppc.createAnswer();
       }).then(function(ans){
-        ans.sdp=preferStereoOpus(ans.sdp);
+        ans.sdp=enableHiFiOpus(ans.sdp,rtcBitrateKbps*1000);
         return ppc.setLocalDescription(ans).then(function(){return ans;});
       }).then(function(ans){
         if(ws&&ws.readyState===1){
@@ -503,8 +764,10 @@ function handleRtcSignal(fromId,sig){
   } else if(rtcChildPcs[fromId]){
     var cpc=rtcChildPcs[fromId];
     if(sig.sdp&&sig.sdp.type==='answer'){
-      cpc.setRemoteDescription(new RTCSessionDescription(sig.sdp)).then(function(){
+      var mungedAns={type:'answer',sdp:enableHiFiOpus(sig.sdp.sdp,rtcBitrateKbps*1000)};
+      cpc.setRemoteDescription(new RTCSessionDescription(mungedAns)).then(function(){
         cpc._remoteSet=true;
+        applySenderBitrate(cpc);
         flushPendingIce(cpc);
       }).catch(function(){});
     } else if(sig.candidate){
@@ -598,6 +861,7 @@ function setVideoMode(on,fromUser){
     btn.className='btn btn-ghost'+(videoMode?' active':'');
   }
   renderModePill();
+  renderTuneControls();
   if(fromUser&&joined&&listenMode==='webrtc'){
     if(videoMode){
       teardownRtc(true);
@@ -652,15 +916,34 @@ function resyncNow(){
   var btn=qs('#resync-btn');
   if(!joined)return;
   if(listenMode==='webrtc'&&!videoMode){
+    var nowMs=performance.now();
+    var resyncLbl='Live';
     if(!rtcActive||rtcFallback){
       startRtcJoin();
-    } else if(rtcAudio&&rtcAudio.paused){
-      var pr=rtcAudio.play();if(pr&&pr.catch)pr.catch(function(){});
+      resyncLbl='Reconnecting';
+    } else {
+      if(rtcAudio&&rtcAudio.paused){
+        var pr=rtcAudio.play();if(pr&&pr.catch)pr.catch(function(){});
+      }
+      var doubleTap=(nowMs-lastRtcResyncAt)<3500;
+      lastRtcResyncAt=nowMs;
+      var hintOk=!doubleTap&&applyRtcBufferTarget(30);
+      if(hintOk){
+        if(rtcFlushTimer)clearTimeout(rtcFlushTimer);
+        rtcFlushTimer=setTimeout(function(){
+          rtcFlushTimer=null;
+          applyRtcBufferTarget(RTC_BASE_BUF_MS+rtcExtraBufMs);
+        },1500);
+        resyncLbl='Flushed';
+      } else {
+        startRtcJoin();
+        resyncLbl='Refreshed';
+      }
     }
     if(btn){
       btn.classList.add('ok');
-      setBtnWithIcon(btn,'sync','Live',13);
-      setTimeout(function(){btn.classList.remove('ok');setBtnWithIcon(btn,'sync','Resync',13);},1200);
+      setBtnWithIcon(btn,'sync',resyncLbl,13);
+      setTimeout(function(){btn.classList.remove('ok');setBtnWithIcon(btn,'sync','Resync',13);},1400);
     }
     return;
   }
@@ -704,7 +987,10 @@ function qs(s){return document.querySelector(s);}
 
 function getHostTime(){
   if(localLive||localPaused)return localCur;
-  var t=localCur+((performance.now()-localTs)/1000)*hostRate;
+  var elapsedSec=(performance.now()-localTs)/1000;
+  var leadSec=getNetLeadSec()+(userOffsetMs/1000);
+  var t=localCur+(elapsedSec+leadSec)*hostRate;
+  if(t<0)t=0;
   return localDur>0?Math.min(t,localDur):t;
 }
 
@@ -839,9 +1125,15 @@ function updateDebugReadout(){
   if(isUsingLiveAudio()){
     if(!joined){dbg.textContent=base+'Live Audio ready';dbg.className='dbg';return;}
     if(rtcActive){
-      var rn=hostRate!==1?' \u00b7 '+hostRate+'x':'';
-      dbg.textContent=base+'Live Audio (P2P Opus)'+rn;
-      dbg.className='dbg drift-ok';
+      var parts=['Live Opus'];
+      if(rtcStats.kbps!==null)parts.push(rtcStats.kbps+' kbps');
+      var pingShow=rtcStats.rttMs!==null?rtcStats.rttMs:wsRttMs;
+      if(pingShow!==null)parts.push(pingShow+'ms ping');
+      if(rtcStats.bufMs!==null)parts.push(rtcStats.bufMs+'ms buf');
+      if(hostRate!==1)parts.push(hostRate+'x');
+      dbg.textContent=parts.join(' \u00b7 ');
+      var bms=rtcStats.bufMs;
+      dbg.className='dbg '+(bms===null||bms<=180?'drift-ok':(bms<=380?'drift-warn':'drift-bad'));
     } else {
       dbg.textContent=base+'connecting P2P audio\u2026';
       dbg.className='dbg drift-warn';
@@ -862,17 +1154,19 @@ function updateDebugReadout(){
   }
   var actualR=(player&&player.getPlaybackRate)?player.getPlaybackRate():activeRate;
   var rateNote=(actualR!==1||hostRate!==1)?(' ('+actualR+'x'+(Math.abs(actualR-hostRate)>0.005?' PLL':'')+')'):'';
+  var pingNote=wsRttMs!==null?(' \u00b7 '+wsRttMs+'ms ping'):'';
+  var offNote=userOffsetMs!==0?(' \u00b7 '+(userOffsetMs>0?'+':'')+userOffsetMs+'ms'):'';
   if(localLive){
     var b=getHostBehindLive();
     if(!liveCalibrated||b<LIVE_EDGE_TOL_SEC){
-      dbg.textContent=base+'LIVE'+rateNote;
+      dbg.textContent=base+'LIVE'+rateNote+pingNote;
       dbg.className='dbg live-pill';
       return;
     }
     var targetPos=Math.max(0,getLiveEdge()-b);
     var dvrDrift=(player.getCurrentTime?player.getCurrentTime():targetPos)-targetPos;
     var absDvr=Math.abs(dvrDrift);
-    dbg.textContent=base+'drift: '+(dvrDrift>=0?'+':'-')+absDvr.toFixed(2)+'s (DVR)'+rateNote;
+    dbg.textContent=base+'drift: '+(dvrDrift>=0?'+':'-')+absDvr.toFixed(2)+'s (DVR)'+rateNote+pingNote;
     dbg.className='dbg '+(absDvr<=1.5?'drift-ok':(absDvr<=4.0?'drift-warn':'drift-bad'));
     return;
   }
@@ -880,7 +1174,7 @@ function updateDebugReadout(){
   var drift=player.getCurrentTime()-getHostTime(); // negative = behind host, positive = ahead
   var absD=Math.abs(drift);
   var sign=drift>=0?'+':'-';
-  dbg.textContent=base+'drift: '+sign+absD.toFixed(2)+'s'+rateNote;
+  dbg.textContent=base+'drift: '+sign+absD.toFixed(2)+'s'+rateNote+offNote+pingNote;
   dbg.className='dbg '+(absD<=0.6?'drift-ok':(absD<=1.8?'drift-warn':'drift-bad'));
 }
 
@@ -1125,9 +1419,11 @@ function joinStream(){
     return;
   }
   joined=true;
+  unlockRtcAudioSink();
   qs('#join-overlay').classList.add('hidden');
   if(userModeChoice===null)setVideoMode(listenMode!=='webrtc'&&localSource==='youtube',false);
   applyVolume();
+  renderTuneControls();
   if(isUsingLiveAudio()){
     startRtcJoin();
     if(pendingState){lastAppliedState=pendingState;updateUI(pendingState);pendingState=null;}
@@ -1171,9 +1467,18 @@ function updateUI(state,reuseClock){
   updateMediaSession(title,artist,state.artworkUrl,localPaused);
 }
 
-function handleListenModeChange(newMode,skipReapply){
+function handleListenModeChange(newMode,skipReapply,newBitrate){
   var clean=(newMode==='webrtc')?'webrtc':'youtube';
   var changed=(clean!==listenMode);
+  if(newBitrate!==undefined){
+    var nextBr=sanitizeRtcBitrate(newBitrate);
+    if(nextBr!==rtcBitrateKbps){
+      rtcBitrateKbps=nextBr;
+      for(var cid in rtcChildPcs){
+        if(Object.prototype.hasOwnProperty.call(rtcChildPcs,cid))applySenderBitrate(rtcChildPcs[cid]);
+      }
+    }
+  }
   listenMode=clean;
   if(changed){
     rtcFallback=false;
@@ -1196,12 +1501,17 @@ function handleListenModeChange(newMode,skipReapply){
     }
   }
   renderModePill();
+  renderTuneControls();
 }
 
 function applyState(state,reuseClock){
   lastAppliedState=state;
+  if(typeof state.rtcBitrate==='number'){
+    var nextBr=sanitizeRtcBitrate(state.rtcBitrate);
+    if(nextBr!==rtcBitrateKbps)rtcBitrateKbps=nextBr;
+  }
   if(typeof state.listenMode==='string'&&state.listenMode!==listenMode){
-    handleListenModeChange(state.listenMode,true);
+    handleListenModeChange(state.listenMode,true,state.rtcBitrate);
   }
   updateUI(state,reuseClock);
   if(isUsingLiveAudio()){
@@ -1272,10 +1582,13 @@ function renderProgressFrame(){
 // Keep drift sync running on setInterval so background/minimized tabs stay in sync (rAF pauses when hidden)
 setInterval(syncDriftNow,1200);
 (function tick(now){
-  if(!document.hidden&&now-lastUiAt>=250){
-    lastUiAt=now;
-    renderProgressFrame();
-    updateDebugReadout();
+  if(!document.hidden){
+    updateBeatGlowFrame();
+    if(now-lastUiAt>=250){
+      lastUiAt=now;
+      renderProgressFrame();
+      updateDebugReadout();
+    }
   }
   requestAnimationFrame(tick);
 })(0);
@@ -1284,9 +1597,21 @@ var connEl=qs('#conn'),ws=null;
 function connect(){
   var proto=location.protocol==='https:'?'wss:':'ws:';
   ws=new WebSocket(proto+'//'+location.host+'/ws');
-  ws.onopen=function(){wsConnected=true;renderConnBadge();};
+  ws.onopen=function(){
+    wsConnected=true;
+    renderConnBadge();
+    sendWsPing();
+    setTimeout(sendWsPing,1200);
+    setTimeout(sendWsPing,2800);
+    if(wsPingTimer)clearInterval(wsPingTimer);
+    wsPingTimer=setInterval(sendWsPing,15000);
+  };
   ws.onmessage=function(e){
     var state;try{state=JSON.parse(e.data);}catch(_){return;}
+    if(state.type==='PONG'){
+      recordWsPong(state.t);
+      return;
+    }
     if(state.type==='LISTENERS'&&typeof state.count==='number'){
       listenerCount=state.count;
       renderConnBadge();
@@ -1298,7 +1623,7 @@ function connect(){
       return;
     }
     if(state.type==='LISTEN_MODE'&&typeof state.mode==='string'){
-      handleListenModeChange(state.mode);
+      handleListenModeChange(state.mode,false,state.bitrate);
       return;
     }
     if(state.type==='RTC_ASSIGN'){
@@ -1403,7 +1728,14 @@ function connect(){
     if(state.type==='STATE')applyState(state);
   };
   ws.onerror=function(){};
-  ws.onclose=function(){wsConnected=false;teardownRtc(false);connEl.textContent='Reconnecting\u2026';connEl.className='conn error';setTimeout(connect,2000);};
+  ws.onclose=function(){
+    wsConnected=false;
+    if(wsPingTimer){clearInterval(wsPingTimer);wsPingTimer=null;}
+    teardownRtc(false);
+    connEl.textContent='Reconnecting\u2026';
+    connEl.className='conn error';
+    setTimeout(connect,2000);
+  };
 }
 var joinBtn=qs('#join-btn'),modeBtn=qs('#mode-btn'),resyncBtn=qs('#resync-btn'),volBtn=qs('#vol-btn'),volSlider=qs('#vol-slider'),pwInput=qs('#pw-input');
 if(joinBtn)joinBtn.addEventListener('click',joinStream);
@@ -1416,12 +1748,59 @@ var reactBtns=document.querySelectorAll('.react-btn');
 for(var ri=0;ri<reactBtns.length;ri++){
   (function(b){b.addEventListener('click',function(){sendReaction(b.getAttribute('data-emoji')||'');});})(reactBtns[ri]);
 }
+function toggleTuneBox(){
+  var tb=qs('#tune-box'),ta=qs('#tune-arrow'),tt=qs('#tune-toggle');
+  if(!tb)return;
+  var isOpen=tb.classList.toggle('open');
+  if(ta)ta.textContent=isOpen?'\u25b4':'\u25be';
+  if(tt)tt.setAttribute('aria-expanded',isOpen?'true':'false');
+  if(isOpen)renderTuneControls();
+}
+var tuneToggle=qs('#tune-toggle'),offsetSlider=qs('#offset-slider'),offsetReset=qs('#offset-reset'),beatToggle=qs('#beat-toggle');
+if(tuneToggle)tuneToggle.addEventListener('click',toggleTuneBox);
+if(offsetSlider)offsetSlider.addEventListener('input',function(){
+  var n=parseInt(this.value,10)||0;
+  if(isUsingLiveAudio()){
+    rtcExtraBufMs=Math.max(0,Math.min(500,Math.round(n/10)*10));
+    try{localStorage.setItem('ytmrpc_rtc_buf_ms',String(rtcExtraBufMs));}catch(_){}
+    applyRtcBufferTarget(RTC_BASE_BUF_MS+rtcExtraBufMs);
+  } else {
+    userOffsetMs=Math.max(-500,Math.min(500,Math.round(n/10)*10));
+    try{localStorage.setItem('ytmrpc_offset_ms',String(userOffsetMs));}catch(_){}
+    syncDriftNow();
+  }
+  renderTuneControls();
+  updateDebugReadout();
+});
+if(offsetReset)offsetReset.addEventListener('click',function(){
+  if(isUsingLiveAudio()){
+    rtcExtraBufMs=0;
+    try{localStorage.setItem('ytmrpc_rtc_buf_ms','0');}catch(_){}
+    applyRtcBufferTarget(RTC_BASE_BUF_MS);
+  } else {
+    userOffsetMs=0;
+    try{localStorage.setItem('ytmrpc_offset_ms','0');}catch(_){}
+    syncDriftNow();
+  }
+  renderTuneControls();
+  updateDebugReadout();
+});
+if(beatToggle)beatToggle.addEventListener('change',function(){
+  beatGlowEnabled=!!this.checked;
+  try{localStorage.setItem('ytmrpc_beat_glow',beatGlowEnabled?'1':'0');}catch(_){}
+  if(beatGlowEnabled&&rtcActive&&rtcRemoteStream){
+    startBeatAnalyser(rtcRemoteStream);
+  } else {
+    stopBeatAnalyser();
+  }
+});
 document.addEventListener('keydown',function(ev){
   if(ev.ctrlKey||ev.metaKey||ev.altKey)return;
   var tag=(ev.target&&ev.target.tagName)||'';
   if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
-  if(!joined)return;
   var k=(ev.key||'').toLowerCase();
+  if(k==='t'){ev.preventDefault();toggleTuneBox();return;}
+  if(!joined)return;
   if(k==='m'){ev.preventDefault();toggleMute();}
   else if(k==='v'){ev.preventDefault();toggleVideoMode();}
   else if(k==='r'){ev.preventDefault();resyncNow();}
@@ -1436,7 +1815,9 @@ if(qToggle)qToggle.addEventListener('click',function(){
   if(!box)return;
   var isOpen=box.classList.toggle('open');
   if(arr)arr.textContent=isOpen?'\u25b4':'\u25be';
+  qToggle.setAttribute('aria-expanded',isOpen?'true':'false');
 });
+renderTuneControls();
 connect();
 </script>
 </body>
@@ -1453,7 +1834,7 @@ _LISTENER_CSP = (
     f"script-src 'sha256-{_LISTENER_SCRIPT_SHA256}' https://www.youtube.com https://s.ytimg.com; "
     "style-src 'unsafe-inline'; "
     "img-src https://*.ytimg.com https://*.googleusercontent.com https://*.ggpht.com https://*.gstatic.com data:; "
-    "media-src blob: mediastream:; "
+    "media-src blob: mediastream: data:; "
     "frame-src https://www.youtube.com https://www.youtube-nocookie.com; "
     "connect-src 'self' ws: wss:; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -1657,6 +2038,7 @@ REACT_MAX_PER_WINDOW = 5
 RTC_MAX_DIRECT_PEERS = 4
 RTC_MAX_SIGNAL_BYTES = 12288
 _ALLOWED_LISTEN_MODES = ("youtube", "webrtc")
+_ALLOWED_RTC_BITRATES = (96, 128, 192)
 
 
 class SyncServer:
@@ -1680,6 +2062,7 @@ class SyncServer:
         self.on_host_rtc_msg = None
         self.host_name: str = ""
         self.listen_mode: str = "youtube"
+        self.rtc_bitrate: int = 128
         self._ws_to_peer: dict = {}
         self._peer_to_ws: dict = {}
         self._rtc_parent: dict[str, str] = {}
@@ -1697,22 +2080,35 @@ class SyncServer:
             payload = json.dumps({"type": "HOST_INFO", "hostName": self.host_name}, ensure_ascii=False)
             asyncio.run_coroutine_threadsafe(self._broadcast_async(payload), self._loop)
 
-    def set_listen_mode(self, mode: str):
+    def set_listen_mode(self, mode: str, bitrate: int | None = None):
         clean = str(mode or "youtube").lower()
         if clean not in _ALLOWED_LISTEN_MODES:
             clean = "youtube"
+        next_br = self.rtc_bitrate
+        if bitrate is not None:
+            try:
+                br_i = int(bitrate)
+                if br_i in _ALLOWED_RTC_BITRATES:
+                    next_br = br_i
+            except (TypeError, ValueError):
+                pass
         with self._clients_lock:
-            if clean == self.listen_mode:
+            mode_changed = (clean != self.listen_mode)
+            br_changed = (next_br != self.rtc_bitrate)
+            if not mode_changed and not br_changed:
                 return
             self.listen_mode = clean
-            self._rtc_parent.clear()
-            self._rtc_children = {"HOST": set()}
-            self._rtc_ready.clear()
-            self._rtc_waiting.clear()
-        log.info(f"Listen Along mode set to: {clean}")
-        self._emit_host_rtc({"type": "RTC_RESET", "mode": clean})
+            self.rtc_bitrate = next_br
+            if mode_changed:
+                self._rtc_parent.clear()
+                self._rtc_children = {"HOST": set()}
+                self._rtc_ready.clear()
+                self._rtc_waiting.clear()
+        log.info(f"Listen Along mode set to: {clean} ({next_br} kbps)")
+        if mode_changed:
+            self._emit_host_rtc({"type": "RTC_RESET", "mode": clean})
         if self._loop and not self._loop.is_closed():
-            payload = json.dumps({"type": "LISTEN_MODE", "mode": clean}, ensure_ascii=False)
+            payload = json.dumps({"type": "LISTEN_MODE", "mode": clean, "bitrate": next_br}, ensure_ascii=False)
             asyncio.run_coroutine_threadsafe(self._broadcast_async(payload), self._loop)
 
     def reset_rtc(self):
@@ -2021,6 +2417,7 @@ class SyncServer:
         snap["listeners"] = self.listener_count
         snap["hostName"] = self.host_name
         snap["listenMode"] = self.listen_mode
+        snap["rtcBitrate"] = self.rtc_bitrate
         if snap.get("isLive"):
             snap["currentTime"] = 0
             snap["duration"] = 0
@@ -2090,11 +2487,12 @@ class SyncServer:
             if needs_auth:
                 await websocket.send(json.dumps({"type": "AUTH_REQUIRED"}, ensure_ascii=False))
             else:
-                await websocket.send(json.dumps({"type": "LISTEN_MODE", "mode": self.listen_mode}, ensure_ascii=False))
+                await websocket.send(json.dumps({"type": "LISTEN_MODE", "mode": self.listen_mode, "bitrate": self.rtc_bitrate}, ensure_ascii=False))
                 snap = self._live_snapshot()
                 if snap:
                     await websocket.send(json.dumps(snap, ensure_ascii=False))
             last_react_mono = 0.0
+            last_ping_mono = 0.0
             react_times: list[float] = []
             async for raw in websocket:
                 if not isinstance(raw, str):
@@ -2106,6 +2504,14 @@ class SyncServer:
                 if not isinstance(msg, dict):
                     continue
                 mtype = msg.get("type")
+                if mtype == "PING":
+                    now_p = time.monotonic()
+                    if (now_p - last_ping_mono) >= 0.5:
+                        t_val = msg.get("t")
+                        if isinstance(t_val, (int, float)) and math.isfinite(t_val):
+                            last_ping_mono = now_p
+                            await websocket.send(json.dumps({"type": "PONG", "t": t_val}, ensure_ascii=False))
+                    continue
                 if mtype == "REACT":
                     with self._clients_lock:
                         is_authed = websocket in self._clients
@@ -2163,7 +2569,7 @@ class SyncServer:
                 if ok:
                     log.info(f"WS client authenticated: {peer}")
                     await websocket.send(json.dumps({"type": "AUTH_OK"}, ensure_ascii=False))
-                    await websocket.send(json.dumps({"type": "LISTEN_MODE", "mode": self.listen_mode}, ensure_ascii=False))
+                    await websocket.send(json.dumps({"type": "LISTEN_MODE", "mode": self.listen_mode, "bitrate": self.rtc_bitrate}, ensure_ascii=False))
                     snap = self._live_snapshot()
                     if snap:
                         await websocket.send(json.dumps(snap, ensure_ascii=False))
@@ -2708,6 +3114,7 @@ _rpc_settings: dict = {
     "youtubeActivityType": "watching",
 }
 _listen_mode: str = "youtube"
+_rtc_bitrate: int = 128
 
 
 def _format_listened(sec: float) -> str:
@@ -3063,6 +3470,7 @@ class DiscordRPC:
                     "upNext":       up_next,
                     "hostName":     _sync_server.host_name,
                     "listenMode":   _sync_server.listen_mode,
+                    "rtcBitrate":   _sync_server.rtc_bitrate,
                 })
 
             # Auto-hide Discord card while paused unless user opted into Show When Paused
@@ -3283,11 +3691,12 @@ def _parse_verified_udp_packet(raw_bytes: bytes, addr, expected_token: str) -> d
 
 def main():
     global _sync_server, _tunnel_url, _tunnel_status, _tunnel_error, _listen_along_enabled, _tunnel_starting
-    global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token, _host_name, _listen_mode
+    global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token, _host_name, _listen_mode, _rtc_bitrate
     _listen_along_enabled = False
     _tunnel_status = "off"
     _tunnel_error = None
     _listen_mode = "youtube"
+    _rtc_bitrate = 128
 
     if not CLIENT_ID or CLIENT_ID == "YOUR_DISCORD_APPLICATION_ID_HERE":
         msg = (
@@ -3332,6 +3741,7 @@ def main():
             "tunnelError": _tunnel_error if _listen_along_enabled else None,
             "listenerCount": _sync_server.listener_count if (_sync_server and _listen_along_enabled) else 0,
             "listenMode": _listen_mode,
+            "rtcBitrate": _rtc_bitrate,
         }
 
     def push_status():
@@ -3394,6 +3804,7 @@ def main():
         if _host_name:
             _sync_server.host_name = _host_name
         _sync_server.listen_mode = _listen_mode
+        _sync_server.rtc_bitrate = _rtc_bitrate
         _sync_server.start()
         rpc = DiscordRPC(CLIENT_ID)
         rpc.on_status_change = push_status
@@ -3636,7 +4047,7 @@ def main():
     def handle_msg(msg, from_udp: bool = False):
         nonlocal active_rtc_slave_port
         global _listen_along_enabled, _tunnel_url
-        global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token, _host_name, _listen_mode
+        global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token, _host_name, _listen_mode, _rtc_bitrate
         mtype = msg.get("type")
         if mtype != "RTC_SIGNAL":
             log.info(f"Handling msg type={mtype}")
@@ -3676,13 +4087,22 @@ def main():
             if _sync_server is not None:
                 _sync_server.set_host_name(_host_name)
         elif mtype == "SET_LISTEN_MODE":
-            new_mode = str(msg.get("mode") or "youtube").lower()
+            new_mode = str(msg.get("mode") or _listen_mode or "youtube").lower()
             if new_mode not in _ALLOWED_LISTEN_MODES:
                 new_mode = "youtube"
-            changed = (new_mode != _listen_mode)
+            new_br = _rtc_bitrate
+            if "bitrate" in msg:
+                try:
+                    bi = int(msg.get("bitrate"))
+                    if bi in _ALLOWED_RTC_BITRATES:
+                        new_br = bi
+                except (TypeError, ValueError):
+                    pass
+            changed = (new_mode != _listen_mode) or (new_br != _rtc_bitrate)
             _listen_mode = new_mode
+            _rtc_bitrate = new_br
             if _sync_server is not None:
-                _sync_server.set_listen_mode(_listen_mode)
+                _sync_server.set_listen_mode(_listen_mode, _rtc_bitrate)
             if changed:
                 push_status()
         elif mtype in ("RTC_SIGNAL", "RTC_HOST_UNAVAILABLE"):
@@ -3813,10 +4233,11 @@ def main():
             "tunnelError": None,
             "listenerCount": 0,
             "listenMode": _listen_mode,
+            "rtcBitrate": _rtc_bitrate,
         })
     else:
         st, _ = query_master_status("READY")
-        for k in ("discordConnected", "tunnelStatus", "tunnelUrl", "tunnelError", "listenerCount", "listenMode"):
+        for k in ("discordConnected", "tunnelStatus", "tunnelUrl", "tunnelError", "listenerCount", "listenMode", "rtcBitrate"):
             if k in st:
                 ready_payload[k] = st[k]
     send_message(ready_payload)

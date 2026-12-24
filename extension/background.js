@@ -18,6 +18,7 @@ let bridgeStatus = {
   tunnelError: null,
   listenerCount: 0,
   listenMode: "youtube",
+  rtcBitrate: 128,
 };
 let reconnectDelay = 2000;
 let reconnectTimer = null;
@@ -47,6 +48,9 @@ function applyBridgeStatusMsg(msg) {
   if (typeof msg.listenMode === "string") {
     bridgeStatus.listenMode = msg.listenMode === "webrtc" ? "webrtc" : "youtube";
   }
+  if (typeof msg.rtcBitrate === "number" && (msg.rtcBitrate === 96 || msg.rtcBitrate === 128 || msg.rtcBitrate === 192)) {
+    bridgeStatus.rtcBitrate = msg.rtcBitrate;
+  }
   // If this Slave browser just promoted to Master after the first browser closed, sync our settings now
   if (prevMaster === false && isBridgeMaster === true && settingsLoaded) {
     syncBridgeSettings();
@@ -57,6 +61,7 @@ function applyBridgeStatusMsg(msg) {
 let settings = {
   listenAlong: false,
   listenAlongMode: "youtube",
+  rtcBitrate: 128,
   youtubeEnabled: false,
   roomPasswordEnabled: false,
   roomPassword: "",
@@ -101,6 +106,7 @@ function syncBridgeSettings() {
   postToNative({
     type: "SET_LISTEN_MODE",
     mode: settings.listenAlongMode === "webrtc" ? "webrtc" : "youtube",
+    bitrate: (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128,
   });
   postToNative({
     type: "SET_TUNNEL_CONFIG",
@@ -126,6 +132,7 @@ function saveSettings() {
   const tabSettings = {
     listenAlong: Boolean(settings.listenAlong),
     youtubeEnabled: Boolean(settings.youtubeEnabled),
+    rtcBitrate: (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128,
   };
   _br.tabs.query({ url: YTM_TAB_URLS }, (tabs) => {
     if (_br.runtime.lastError || !tabs) return;
@@ -215,6 +222,7 @@ function connectNative() {
       tunnelError: null,
       listenerCount: 0,
       listenMode: "youtube",
+      rtcBitrate: 128,
     };
     sendToYTM({ type: "RTC_RESET" });
     port = null;
@@ -315,6 +323,7 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     sendResponse({
       listenAlong: Boolean(settings.listenAlong),
       youtubeEnabled: Boolean(settings.youtubeEnabled),
+      rtcBitrate: (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128,
     });
     return true;
   }
@@ -496,11 +505,18 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === "POPUP_SET_LISTEN_MODE") {
-    settings.listenAlongMode = msg.mode === "webrtc" ? "webrtc" : "youtube";
+    if ("mode" in msg) {
+      settings.listenAlongMode = msg.mode === "webrtc" ? "webrtc" : "youtube";
+    }
+    if ("bitrate" in msg) {
+      const br = Number(msg.bitrate);
+      settings.rtcBitrate = (br === 96 || br === 192) ? br : 128;
+    }
     saveSettings();
     postToNative({
       type: "SET_LISTEN_MODE",
       mode: settings.listenAlongMode,
+      bitrate: (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128,
     });
     sendResponse({ ok: true });
     return true;

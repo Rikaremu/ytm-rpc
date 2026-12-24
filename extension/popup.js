@@ -133,10 +133,12 @@ let bridgeStatus = {
   tunnelError: null,
   listenerCount: 0,
   listenMode: "youtube",
+  rtcBitrate: 128,
 };
 let settings = {
   listenAlong: false,
   listenAlongMode: "youtube",
+  rtcBitrate: 128,
   youtubeEnabled: false,
   roomPasswordEnabled: false,
   roomPassword: "",
@@ -364,11 +366,17 @@ function makeSegmentedRow(title, desc, value, options, onChange) {
   const grp = el("div", "seg-group");
   const btns = [];
   for (const opt of options) {
-    const b = el("button", "seg-btn" + (opt.value === value ? " active" : ""), opt.label);
+    const isSel = opt.value === value;
+    const b = el("button", "seg-btn" + (isSel ? " active" : ""), opt.label);
     b.type = "button";
+    b.setAttribute("aria-pressed", isSel ? "true" : "false");
     b.addEventListener("click", () => {
-      for (const other of btns) other.classList.remove("active");
+      for (const other of btns) {
+        other.classList.remove("active");
+        other.setAttribute("aria-pressed", "false");
+      }
       b.classList.add("active");
+      b.setAttribute("aria-pressed", "true");
       onChange(opt.value);
     });
     btns.push(b);
@@ -477,24 +485,31 @@ function renderSettings() {
     modeSec.appendChild(modeRow);
 
     const infoBox = el("div", "info-box" + (curMode === "webrtc" ? " webrtc" : ""));
+    const curBitrate = (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128;
     if (curMode === "webrtc") {
-      infoBox.appendChild(el("div", "info-box-title", "Live Audio Stream (WebRTC P2P \u00b7 Beta)"));
+      const titleRow = el("div", "info-box-title");
+      titleRow.appendChild(el("span", "info-box-dot"));
+      titleRow.appendChild(el("span", null, "Live Audio Stream (WebRTC P2P \u00b7 Beta)"));
+      infoBox.appendChild(titleRow);
       infoBox.appendChild(el(
         "div",
         null,
-        "Captures your YouTube Music tab's audio and streams 128 kbps stereo Opus via a 1\u21924\u219216 peer relay tree. Syncs any speed (>2x), pitch/EQ, embed-blocked tracks, and skips listener ads."
+        `Captures your tab's audio and streams ${curBitrate} kbps Hi-Fi stereo Opus via a 1\u21924\u219216 peer relay tree. Syncs any speed (>2x), pitch/EQ, embed-blocked tracks, and skips listener ads.`
       ));
       infoBox.appendChild(el(
         "div",
         "info-box-note",
-        "Needs: ~100\u2013400 kbps host upload while playing + public STUN (direct P2P shares IP with room peers). Strict CGNAT/mobile listeners auto-fall back to YT Sync."
+        `Needs: ~${curBitrate}\u2013${curBitrate * 4} kbps host upload while playing + public STUN (direct P2P shares IP with room peers). Strict CGNAT/mobile listeners auto-fall back to YT Sync.`
       ));
     } else {
-      infoBox.appendChild(el("div", "info-box-title", "YouTube Sync (0.05x + Smooth PLL \u00b7 Recommended)"));
+      const titleRow = el("div", "info-box-title");
+      titleRow.appendChild(el("span", "info-box-dot"));
+      titleRow.appendChild(el("span", null, "YouTube Sync (0.05x + Smooth PLL \u00b7 Recommended)"));
+      infoBox.appendChild(titleRow);
       infoBox.appendChild(el(
         "div",
         null,
-        "Friends load the track in YouTube's embed synced to your clock. Natively locks 0.05x speeds (1.15x, 1.65x) and smoothly nudges in-between speeds (e.g. 1.69x) without hard-seek glitches."
+        "Friends load the track in YouTube's embed synced to your clock with ping compensation. Natively locks 0.05x speeds (1.15x, 1.65x) and smoothly nudges in-between speeds (e.g. 1.69x)."
       ));
       infoBox.appendChild(el(
         "div",
@@ -503,6 +518,30 @@ function renderSettings() {
       ));
     }
     modeSec.appendChild(infoBox);
+
+    if (curMode === "webrtc") {
+      const brWrap = el("div", "sub-seg-wrap");
+      const brRow = makeSegmentedRow(
+        "Audio Quality",
+        "Opus stereo bitrate (higher uses more upload)",
+        String(curBitrate),
+        [
+          { value: "96",  label: "96k" },
+          { value: "128", label: "128k" },
+          { value: "192", label: "192k" },
+        ],
+        (v) => {
+          const n = Number(v);
+          settings.rtcBitrate = (n === 96 || n === 192) ? n : 128;
+          _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_MODE", mode: "webrtc", bitrate: settings.rtcBitrate });
+          renderSettings();
+        }
+      );
+      brRow.style.padding = "0";
+      brRow.style.borderBottom = "none";
+      brWrap.appendChild(brRow);
+      modeSec.appendChild(brWrap);
+    }
     panel.appendChild(modeSec);
 
     // On-Screen Host Reactions toggle

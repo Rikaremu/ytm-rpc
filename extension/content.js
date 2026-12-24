@@ -5,13 +5,20 @@
 
   let lastSent = null;
   let isYoutubeEnabled = false;
+  let rtcBitrateKbps = 128;
   let lastKnownVideoId = null;
   let lastKnownTrackKey = "";
 
+  function sanitizeRtcBitrate(v) {
+    const n = Number(v);
+    return (n === 96 || n === 192) ? n : 128;
+  }
+
   // Initialize settings
   _br.runtime.sendMessage({ type: "GET_SETTINGS" }, (r) => {
-    if (r && r.youtubeEnabled !== undefined) {
-      isYoutubeEnabled = r.youtubeEnabled;
+    if (r) {
+      if (r.youtubeEnabled !== undefined) isYoutubeEnabled = r.youtubeEnabled;
+      if (r.rtcBitrate !== undefined) rtcBitrateKbps = sanitizeRtcBitrate(r.rtcBitrate);
     }
   });
 
@@ -419,24 +426,51 @@
   let rtcCapturedVideo = null;
   let rtcCapturedStream = null;
 
-  function preferStereoOpus(sdp) {
+  function enableHiFiOpus(sdp, bitrateBps) {
     if (!sdp || typeof sdp !== "string") return sdp;
     const m = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000\/2/i);
     if (!m) return sdp;
     const pt = m[1];
-    const re = new RegExp("(a=fmtp:" + pt + "\\s+[^\\r\\n]+)");
-    const params = "stereo=1;sprop-stereo=1;maxaveragebitrate=128000;usedtx=0";
-    if (re.test(sdp)) {
-      return sdp.replace(re, (line) => {
-        let out = line;
-        if (out.indexOf("stereo=") < 0) out += ";stereo=1";
-        if (out.indexOf("sprop-stereo=") < 0) out += ";sprop-stereo=1";
-        if (out.indexOf("maxaveragebitrate=") < 0) out += ";maxaveragebitrate=128000";
-        if (out.indexOf("usedtx=") < 0) out += ";usedtx=0";
-        return out;
+    const bps = Number(bitrateBps) || 128000;
+    const desired = [
+      "stereo=1",
+      "sprop-stereo=1",
+      "maxaveragebitrate=" + bps,
+      "usedtx=0",
+      "cbr=0",
+      "useinbandfec=1",
+    ].join(";");
+    const fmtpRe = new RegExp("a=fmtp:" + pt + "\\s+([^\\r\\n]+)");
+    if (fmtpRe.test(sdp)) {
+      return sdp.replace(fmtpRe, (_match, existing) => {
+        const cleaned = existing
+          .split(";")
+          .map((p) => p.trim())
+          .filter((p) => p && !/^(stereo|sprop-stereo|maxaveragebitrate|usedtx|cbr|useinbandfec)=/i.test(p))
+          .join(";");
+        return "a=fmtp:" + pt + " " + (cleaned ? cleaned + ";" : "") + desired;
       });
     }
-    return sdp.replace(new RegExp("(a=rtpmap:" + pt + "\\s+opus\\/48000\\/2[^\\r\\n]*)"), "$1\r\na=fmtp:" + pt + " " + params);
+    return sdp.replace(
+      new RegExp("(a=rtpmap:" + pt + "\\s+opus\\/48000\\/2[^\\r\\n]*)"),
+      "$1\r\na=fmtp:" + pt + " " + desired
+    );
+  }
+
+  function applyHostSenderBitrate(pc) {
+    if (!pc || typeof pc.getSenders !== "function") return;
+    const maxBitrate = rtcBitrateKbps * 1000;
+    for (const sender of pc.getSenders()) {
+      if (!sender.track || sender.track.kind !== "audio" || typeof sender.getParameters !== "function") continue;
+      try {
+        const params = sender.getParameters() || {};
+        if (!Array.isArray(params.encodings) || params.encodings.length === 0) {
+          params.encodings = [{}];
+        }
+        params.encodings[0].maxBitrate = maxBitrate;
+        sender.setParameters(params).catch(() => {});
+      } catch (_) {}
+    }
   }
 
   function closeAllHostRtc() {
@@ -475,6 +509,9 @@
       const audioTracks = raw.getAudioTracks();
       if (!audioTracks || audioTracks.length === 0) {
         return { stream: null, error: "No audio track available yet — start playing a track first." };
+      }
+      for (const tr of audioTracks) {
+        try { if ("contentHint" in tr) tr.contentHint = "music"; } catch (_) {}
       }
       const audioOnly = new MediaStream(audioTracks);
       rtcCapturedVideo = video;
@@ -518,8 +555,10 @@
     pc._pendingIce = [];
     rtcHostPcs.set(peerId, pc);
     for (const track of stream.getAudioTracks()) {
+      try { if ("contentHint" in track) track.contentHint = "music"; } catch (_) {}
       try { pc.addTrack(track, stream); } catch (_) {}
     }
+    applyHostSenderBitrate(pc);
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
         const cand = ev.candidate.toJSON
@@ -542,7 +581,7 @@
     };
     pc.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: false })
       .then((offer) => {
-        offer.sdp = preferStereoOpus(offer.sdp);
+        offer.sdp = enableHiFiOpus(offer.sdp, rtcBitrateKbps * 1000);
         return pc.setLocalDescription(offer).then(() => offer);
       })
       .then((offer) => {
@@ -565,9 +604,14 @@
     const pc = rtcHostPcs.get(fromId);
     if (!pc || !sig) return;
     if (sig.sdp && sig.sdp.type === "answer") {
-      pc.setRemoteDescription(new RTCSessionDescription(sig.sdp))
+      const mungedAns = {
+        type: "answer",
+        sdp: enableHiFiOpus(sig.sdp.sdp, rtcBitrateKbps * 1000),
+      };
+      pc.setRemoteDescription(new RTCSessionDescription(mungedAns))
         .then(() => {
           pc._remoteSet = true;
+          applyHostSenderBitrate(pc);
           if (pc._pendingIce && pc._pendingIce.length) {
             const list = pc._pendingIce.splice(0, pc._pendingIce.length);
             for (const c of list) {
@@ -669,6 +713,15 @@
     }
     if (msg.type === "SETTINGS_UPDATED") {
       isYoutubeEnabled = msg.settings.youtubeEnabled;
+      if (msg.settings && msg.settings.rtcBitrate !== undefined) {
+        const nextBr = sanitizeRtcBitrate(msg.settings.rtcBitrate);
+        if (nextBr !== rtcBitrateKbps) {
+          rtcBitrateKbps = nextBr;
+          for (const pc of rtcHostPcs.values()) {
+            applyHostSenderBitrate(pc);
+          }
+        }
+      }
       sendUpdate(true);
     }
 
