@@ -134,11 +134,13 @@ let bridgeStatus = {
   listenerCount: 0,
   listenMode: "youtube",
   rtcBitrate: 128,
+  maxListeners: 100,
 };
 let settings = {
   listenAlong: false,
   listenAlongMode: "youtube",
   rtcBitrate: 128,
+  maxListeners: 100,
   youtubeEnabled: false,
   roomPasswordEnabled: false,
   roomPassword: "",
@@ -537,7 +539,12 @@ function renderSettings(scrollTargetId) {
           (v) => {
             const n = Number(v);
             settings.rtcBitrate = (n === 96 || n === 192) ? n : 128;
-            _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_MODE", mode: "webrtc", bitrate: settings.rtcBitrate });
+            _br.runtime.sendMessage({
+              type: "POPUP_SET_LISTEN_MODE",
+              mode: "webrtc",
+              bitrate: settings.rtcBitrate,
+              maxListeners: settings.maxListeners || 100,
+            });
             renderModeDetails(false);
           }
         );
@@ -546,6 +553,83 @@ function renderSettings(scrollTargetId) {
         brWrap.appendChild(brRow);
         modeDetails.appendChild(brWrap);
       }
+
+      // Editable Max Listeners (auto-capped at 200 in YT Sync on Cloudflare; custom higher limit in Live Audio)
+      const limWrap = el("div", "sub-seg-wrap");
+      limWrap.appendChild(el("div", "setting-name", "Max Listeners"));
+      limWrap.appendChild(el(
+        "div",
+        "setting-desc",
+        curMode === "webrtc"
+          ? "Custom room limit (as high as your PC & peers can handle)"
+          : "Concurrent room limit (auto-capped at 200 on Cloudflare YT Sync)"
+      ));
+      const rawLim = Math.floor(Number(settings.maxListeners)) || 100;
+      const effLim = curMode === "webrtc" ? Math.max(1, Math.min(10000, rawLim)) : Math.max(1, Math.min(200, rawLim));
+      const limRow = el("div", "pw-input-row");
+      const limInput = document.createElement("input");
+      limInput.type = "number";
+      limInput.className = "pw-field";
+      limInput.min = "1";
+      limInput.max = curMode === "webrtc" ? "10000" : "200";
+      limInput.step = "1";
+      limInput.value = String(effLim);
+      limInput.setAttribute("aria-label", "Maximum concurrent listeners");
+      const limSave = el("button", "pw-save", "Save");
+      limSave.type = "button";
+      const limStatus = el("div", "pw-status");
+      const updateLimStatus = (val, wasClamped) => {
+        if (wasClamped) {
+          limStatus.className = "pw-status warn";
+          limStatus.textContent = "Auto-adjusted to 200 (max for YT Sync on Cloudflare)";
+        } else if (curMode === "webrtc" && val > 200) {
+          limStatus.className = "pw-status warn";
+          limStatus.textContent = `Limit set to ${val} — higher rooms add relay hops & signaling load`;
+        } else if (curMode === "youtube" && rawLim > 200) {
+          limStatus.className = "pw-status warn";
+          limStatus.textContent = "Capped at 200 while in YT Sync mode";
+        } else {
+          limStatus.className = "pw-status active";
+          limStatus.textContent = `Allowing up to ${val} listener${val === 1 ? "" : "s"}`;
+        }
+      };
+      updateLimStatus(effLim, false);
+      const applyMaxListeners = () => {
+        const parsed = Math.floor(Number(limInput.value));
+        if (!Number.isFinite(parsed) || parsed < 1) {
+          limStatus.className = "pw-status err";
+          limStatus.textContent = "Enter a number of at least 1";
+          return;
+        }
+        const cap = curMode === "webrtc" ? 10000 : 200;
+        const clamped = Math.min(cap, parsed);
+        const wasClamped = (curMode !== "webrtc" && parsed > 200);
+        limInput.value = String(clamped);
+        settings.maxListeners = clamped;
+        _br.runtime.sendMessage({
+          type: "POPUP_SET_LISTEN_MODE",
+          mode: curMode,
+          bitrate: curBitrate,
+          maxListeners: clamped,
+        });
+        updateLimStatus(clamped, wasClamped);
+        flashSavedBtn(limSave, wasClamped ? "Capped" : "Saved");
+      };
+      limSave.addEventListener("click", applyMaxListeners);
+      limInput.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); applyMaxListeners(); }
+      });
+      limInput.addEventListener("change", () => {
+        const parsed = Math.floor(Number(limInput.value));
+        if (curMode !== "webrtc" && Number.isFinite(parsed) && parsed > 200) {
+          limInput.value = "200";
+        }
+      });
+      limRow.appendChild(limInput);
+      limRow.appendChild(limSave);
+      limWrap.appendChild(limRow);
+      limWrap.appendChild(limStatus);
+      modeDetails.appendChild(limWrap);
     };
 
     const modeRow = makeSegmentedRow(
@@ -558,10 +642,13 @@ function renderSettings(scrollTargetId) {
       ],
       (v) => {
         settings.listenAlongMode = v;
+        const rawLim = Math.floor(Number(settings.maxListeners)) || 100;
+        const sendLim = v === "webrtc" ? Math.max(1, Math.min(10000, rawLim)) : Math.max(1, Math.min(200, rawLim));
         _br.runtime.sendMessage({
           type: "POPUP_SET_LISTEN_MODE",
           mode: v,
           bitrate: (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128,
+          maxListeners: sendLim,
         });
         renderModeDetails(true);
         modeSec.scrollIntoView({ block: "nearest", behavior: "smooth" });

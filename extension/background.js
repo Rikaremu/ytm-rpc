@@ -19,6 +19,7 @@ let bridgeStatus = {
   listenerCount: 0,
   listenMode: "youtube",
   rtcBitrate: 128,
+  maxListeners: 100,
 };
 let reconnectDelay = 2000;
 let reconnectTimer = null;
@@ -51,6 +52,9 @@ function applyBridgeStatusMsg(msg) {
   if (typeof msg.rtcBitrate === "number" && (msg.rtcBitrate === 96 || msg.rtcBitrate === 128 || msg.rtcBitrate === 192)) {
     bridgeStatus.rtcBitrate = msg.rtcBitrate;
   }
+  if (typeof msg.maxListeners === "number" && Number.isFinite(msg.maxListeners) && msg.maxListeners >= 1) {
+    bridgeStatus.maxListeners = Math.min(10000, Math.floor(msg.maxListeners));
+  }
   // If this Slave browser just promoted to Master after the first browser closed, sync our settings now
   if (prevMaster === false && isBridgeMaster === true && settingsLoaded) {
     syncBridgeSettings();
@@ -62,6 +66,7 @@ let settings = {
   listenAlong: false,
   listenAlongMode: "youtube",
   rtcBitrate: 128,
+  maxListeners: 100,
   youtubeEnabled: false,
   roomPasswordEnabled: false,
   roomPassword: "",
@@ -80,6 +85,12 @@ let settings = {
   customTunnelUrl: "",
   customTunnelToken: "",
 };
+
+function sanitizeMaxListeners(raw, mode) {
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n < 1) return 100;
+  return mode === "webrtc" ? Math.min(10000, n) : Math.min(200, n);
+}
 
 function syncBridgeSettings() {
   postToNative({
@@ -103,10 +114,12 @@ function syncBridgeSettings() {
     type: "SET_HOST_NAME",
     hostName: typeof settings.hostName === "string" ? settings.hostName : "",
   });
+  const mode = settings.listenAlongMode === "webrtc" ? "webrtc" : "youtube";
   postToNative({
     type: "SET_LISTEN_MODE",
-    mode: settings.listenAlongMode === "webrtc" ? "webrtc" : "youtube",
+    mode,
     bitrate: (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128,
+    maxListeners: sanitizeMaxListeners(settings.maxListeners, mode),
   });
   postToNative({
     type: "SET_TUNNEL_CONFIG",
@@ -223,6 +236,7 @@ function connectNative() {
       listenerCount: 0,
       listenMode: "youtube",
       rtcBitrate: 128,
+      maxListeners: 100,
     };
     sendToYTM({ type: "RTC_RESET" });
     port = null;
@@ -512,11 +526,15 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const br = Number(msg.bitrate);
       settings.rtcBitrate = (br === 96 || br === 192) ? br : 128;
     }
+    if ("maxListeners" in msg) {
+      settings.maxListeners = sanitizeMaxListeners(msg.maxListeners, settings.listenAlongMode);
+    }
     saveSettings();
     postToNative({
       type: "SET_LISTEN_MODE",
       mode: settings.listenAlongMode,
       bitrate: (settings.rtcBitrate === 96 || settings.rtcBitrate === 192) ? settings.rtcBitrate : 128,
+      maxListeners: sanitizeMaxListeners(settings.maxListeners, settings.listenAlongMode),
     });
     sendResponse({ ok: true });
     return true;
