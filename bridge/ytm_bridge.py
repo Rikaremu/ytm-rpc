@@ -269,11 +269,11 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #ff47
       <div class="host-tag" id="host-tag"></div>
     </div>
     <div class="song" id="song">Waiting for host&hellip;</div>
-    <div class="artist" id="artist">&mdash;</div>
+    <div class="artist" id="artist">-</div>
     <div class="prog-bg"><div class="prog-fill" id="pfill"></div></div>
     <div class="times"><span id="tcur">0:00</span><span id="tdur">0:00</span></div>
     <div class="sync-status" id="sync">Tap Join Stream to listen</div>
-    <div class="dbg" id="dbg">events: 0 &middot; drift: &mdash;</div>
+    <div class="dbg" id="dbg">events: 0 &middot; drift: -</div>
     <div class="toolbar">
       <button id="mode-btn" class="btn btn-ghost" title="Switch between compact audio card and 16:9 video (V)">Watch Video</button>
       <button id="resync-btn" class="btn btn-ghost resync-btn" title="Force resync to host (R)">Resync</button>
@@ -328,7 +328,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #ff47
   <a href="https://github.com/Rikaremu/ytm-rpc" target="_blank" rel="noopener noreferrer" title="YTM-RPC on GitHub" aria-label="GitHub"><svg viewBox="0 0 24 24"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg><span>GitHub</span></a>
   <a href="https://buymeacoffee.com/rikarem" target="_blank" rel="noopener noreferrer" title="Support on Buy Me a Coffee" aria-label="Buy Me a Coffee"><svg viewBox="0 0 24 24"><path d="M18.5 5H4a1 1 0 0 0-1 1v7a6 6 0 0 0 6 6h4a6 6 0 0 0 5.65-4H19a3.5 3.5 0 0 0 0-7h-.5V6a1 1 0 0 0-1-1zm.5 8h-.1a6.1 6.1 0 0 0 .1-1V9.5h.5a1.5 1.5 0 0 1 0 3.5H19zM5 20h12a1 1 0 0 1 0 2H5a1 1 0 0 1 0-2z"/></svg><span>Coffee</span></a>
 </div>
-<div class="shortcuts-hint">Keys: M mute &middot; V video &middot; R resync &middot; T tune &middot; 1&ndash;6 react</div>
+<div class="shortcuts-hint">Keys: M mute &middot; V video &middot; R resync &middot; T tune &middot; 1-6 react</div>
 <script>
 var player=null,playerReady=false,currentVid=null,pendingState=null,evtCount=0;
 var localCur=0,localDur=0,localPaused=true,localLive=false,localSource='ytmusic',hostRate=1,localTs=performance.now(),joined=false;
@@ -612,7 +612,7 @@ function teardownRtc(sendLeave){
 
 function fallbackToYouTube(reason){
   rtcFallback=true;
-  rtcFallbackReason=reason||'Direct audio unavailable \u2014 using YouTube Sync';
+  rtcFallbackReason=reason||'Direct audio unavailable - using YouTube Sync';
   teardownRtc(true);
   applyVolume();
   renderModePill();
@@ -628,7 +628,7 @@ function fallbackToYouTube(reason){
 function startRtcJoin(){
   if(!joined||!authed||!ws||ws.readyState!==1)return;
   if(typeof RTCPeerConnection==='undefined'){
-    fallbackToYouTube('Browser lacks WebRTC \u2014 using YouTube Sync');
+    fallbackToYouTube('Browser lacks WebRTC - using YouTube Sync');
     return;
   }
   rtcFallback=false;
@@ -639,7 +639,7 @@ function startRtcJoin(){
   rtcConnectTimer=setTimeout(function(){
     rtcConnectTimer=null;
     if(!rtcActive&&listenMode==='webrtc'&&!rtcFallback){
-      fallbackToYouTube('Direct audio timed out (NAT/firewall) \u2014 switched to YouTube Sync');
+      fallbackToYouTube('Direct audio timed out (NAT/firewall) - switched to YouTube Sync');
     }
   },9000);
   var ss=qs('#sync');
@@ -740,7 +740,7 @@ function createRtcAnswerer(parentId,depth){
         rtcRetries++;
         try{ws.send(JSON.stringify({type:'RTC_FAILED',peerId:wasParent}));}catch(_){}
       } else {
-        fallbackToYouTube('Direct audio blocked by network (NAT) \u2014 switched to YouTube Sync');
+        fallbackToYouTube('Direct audio blocked by network (NAT) - switched to YouTube Sync');
       }
     }
   };
@@ -771,11 +771,10 @@ function createRtcRelayOfferer(childId){
     }
   };
   pc.createOffer({offerToReceiveAudio:false,offerToReceiveVideo:false}).then(function(offer){
-    offer.sdp=enableHiFiOpus(offer.sdp,rtcBitrateKbps*1000);
     return pc.setLocalDescription(offer).then(function(){return offer;});
   }).then(function(offer){
     if(ws&&ws.readyState===1){
-      ws.send(JSON.stringify({type:'RTC_SIGNAL',to:childId,signal:{sdp:{type:offer.type,sdp:offer.sdp}}}));
+      ws.send(JSON.stringify({type:'RTC_SIGNAL',to:childId,signal:{sdp:{type:offer.type,sdp:enableHiFiOpus(offer.sdp,rtcBitrateKbps*1000)}}}));
     }
   }).catch(function(){});
 }
@@ -786,19 +785,21 @@ function handleRtcSignal(fromId,sig){
     var ppc=rtcParentPc;
     if(sig.sdp&&sig.sdp.type==='offer'){
       var mungedOffer={type:'offer',sdp:enableHiFiOpus(sig.sdp.sdp,rtcBitrateKbps*1000)};
-      ppc.setRemoteDescription(new RTCSessionDescription(mungedOffer)).then(function(){
+      ppc.setRemoteDescription(new RTCSessionDescription(mungedOffer)).catch(function(){
+        return ppc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+      }).then(function(){
         ppc._remoteSet=true;
         flushPendingIce(ppc);
         return ppc.createAnswer();
       }).then(function(ans){
-        ans.sdp=enableHiFiOpus(ans.sdp,rtcBitrateKbps*1000);
+        // Keep local setLocalDescription unmodified (Firefox throws InvalidModificationError if local SDP is mutated)
         return ppc.setLocalDescription(ans).then(function(){return ans;});
       }).then(function(ans){
         if(ws&&ws.readyState===1){
-          ws.send(JSON.stringify({type:'RTC_SIGNAL',to:fromId,signal:{sdp:{type:ans.type,sdp:ans.sdp}}}));
+          ws.send(JSON.stringify({type:'RTC_SIGNAL',to:fromId,signal:{sdp:{type:ans.type,sdp:enableHiFiOpus(ans.sdp,rtcBitrateKbps*1000)}}}));
         }
       }).catch(function(){
-        fallbackToYouTube('WebRTC handshake failed \u2014 switched to YouTube Sync');
+        fallbackToYouTube('WebRTC handshake failed - switched to YouTube Sync');
       });
     } else if(sig.candidate){
       addIceOrQueue(ppc,sig.candidate);
@@ -807,7 +808,9 @@ function handleRtcSignal(fromId,sig){
     var cpc=rtcChildPcs[fromId];
     if(sig.sdp&&sig.sdp.type==='answer'){
       var mungedAns={type:'answer',sdp:enableHiFiOpus(sig.sdp.sdp,rtcBitrateKbps*1000)};
-      cpc.setRemoteDescription(new RTCSessionDescription(mungedAns)).then(function(){
+      cpc.setRemoteDescription(new RTCSessionDescription(mungedAns)).catch(function(){
+        return cpc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+      }).then(function(){
         cpc._remoteSet=true;
         applySenderBitrate(cpc);
         flushPendingIce(cpc);
@@ -1198,7 +1201,7 @@ function updateDebugReadout(){
     return;
   }
   if(!joined||!playerReady||embedFailed||!currentVid||localPaused){
-    dbg.textContent=base+'drift: '+(localPaused&&currentVid?'paused':'\u2014');
+    dbg.textContent=base+'drift: '+(localPaused&&currentVid?'paused':'-');
     dbg.className='dbg';
     return;
   }
@@ -1227,7 +1230,7 @@ function updateDebugReadout(){
     dbg.className='dbg '+(absDvr<=1.5?'drift-ok':(absDvr<=4.0?'drift-warn':'drift-bad'));
     return;
   }
-  if(!player.getCurrentTime){dbg.textContent=base+'drift: \u2014';return;}
+  if(!player.getCurrentTime){dbg.textContent=base+'drift: -';return;}
   var drift=player.getCurrentTime()-getHostTime(); // negative = behind host, positive = ahead
   var absD=Math.abs(drift);
   var sign=drift>=0?'+':'-';
@@ -1356,15 +1359,15 @@ window.onYouTubeIframeAPIReady=function(){
         pendingBufferSync=false;
         if(isUsingLiveAudio()){
           if(videoMode){
-            qs('#sync').textContent='Video embed unavailable \u2014 Live Audio still playing';
+            qs('#sync').textContent='Video embed unavailable - Live Audio still playing';
             qs('#sync').className='sync-status playing';
           }
           return;
         }
         var code=e&&e.data;
         var msg=(code===101||code===150)
-          ?'Audio unavailable \u2014 uploader disabled embedding. Progress still syncs.'
-          :'Audio unavailable (YouTube error '+(code||'?')+') \u2014 progress still syncs.';
+          ?'Audio unavailable - uploader disabled embedding. Progress still syncs.'
+          :'Audio unavailable (YouTube error '+(code||'?')+') - progress still syncs.';
         qs('#sync').textContent=msg;
         qs('#sync').className='sync-status paused';
       }
@@ -1452,7 +1455,7 @@ function clearPlaybackForLock(reason){
   setRateSafe(1);
   if(player&&playerReady){try{player.stopVideo();}catch(_){}}
   qs('#song').textContent='Room locked';
-  qs('#artist').textContent='\u2014';
+  qs('#artist').textContent='-';
   qs('#pfill').style.width='0%';
   qs('#tcur').textContent='0:00';qs('#tdur').textContent='0:00';
   qs('#sync').textContent='Enter password to join';
@@ -1503,7 +1506,7 @@ function joinStream(){
 }
 
 function updateUI(state,reuseClock){
-  var title=state.title||'\u2014',artist=state.artist||'';
+  var title=state.title||'-',artist=state.artist||'';
   localLive=!!state.isLive;
   localSource=state.source||'ytmusic';
   hostRate=Number(state.playbackRate)||1;
@@ -1519,7 +1522,7 @@ function updateUI(state,reuseClock){
   qs('#join-song').textContent=title;
   qs('#join-artist').textContent=artist;
   qs('#song').textContent=title;
-  qs('#artist').textContent=artist?'by '+artist:'\u2014';
+  qs('#artist').textContent=artist?'by '+artist:'-';
   renderLiveProgress();
   qs('#pulse').className='pulse-ring'+(localPaused||!joined?'':' playing');
   var ol=qs('#open-link');
@@ -1746,7 +1749,7 @@ function connect(){
         rtcConnectTimer=setTimeout(function(){
           rtcConnectTimer=null;
           if(!rtcActive&&listenMode==='webrtc'&&!rtcFallback){
-            fallbackToYouTube('Live Audio parent disconnected \u2014 switched to YouTube Sync');
+            fallbackToYouTube('Live Audio parent disconnected - switched to YouTube Sync');
           }
         },8000);
       }
@@ -1754,7 +1757,7 @@ function connect(){
       return;
     }
     if(state.type==='RTC_FALLBACK'){
-      fallbackToYouTube(state.reason||'Host live audio unavailable \u2014 switched to YouTube Sync');
+      fallbackToYouTube(state.reason||'Host live audio unavailable - switched to YouTube Sync');
       return;
     }
     if(state.type==='AUTH_REQUIRED'){
@@ -1814,7 +1817,7 @@ function connect(){
       renderUpNext([]);
       updateBgArt(null);
       updateMediaSession('','',null,true);
-      qs('#song').textContent='Host stopped playing';qs('#artist').textContent='\u2014';
+      qs('#song').textContent='Host stopped playing';qs('#artist').textContent='-';
       qs('#join-song').textContent='Waiting for stream\u2026';qs('#join-artist').textContent='';
       qs('#sync').textContent=joined?'Host stopped':'Tap Join Stream to listen';
       qs('#sync').className='sync-status paused';qs('#pulse').className='pulse-ring';
@@ -1978,7 +1981,7 @@ def _validate_video_id(vid) -> str | None:
 
 
 def _clean_ytm_url(url: str) -> str:
-    """Strip &list=, &index=, &queue= etc. — keep only validated https YouTube ?v=VIDEO_ID."""
+    """Strip &list=, &index=, &queue= etc. - keep only validated https YouTube ?v=VIDEO_ID."""
     try:
         parsed = urlparse(str(url or ""))
         if parsed.scheme == "https" and parsed.hostname in ("music.youtube.com", "www.youtube.com"):
@@ -2646,7 +2649,7 @@ class SyncServer:
         if needs_auth:
             log.info(f"WS client connected (awaiting password): {peer}")
         else:
-            log.info(f"WS client connected: {peer} — {count} total")
+            log.info(f"WS client connected: {peer} - {count} total")
             self._schedule_listener_notify()
         try:
             if needs_auth:
@@ -2791,7 +2794,7 @@ class SyncServer:
                 self._pending_clients.discard(websocket)
                 count = len(self._clients)
             if was_authed:
-                log.info(f"WS client disconnected: {peer} — {count} remaining")
+                log.info(f"WS client disconnected: {peer} - {count} remaining")
                 self._schedule_listener_notify()
             else:
                 log.info(f"WS unauthenticated client disconnected: {peer}")
@@ -3068,14 +3071,14 @@ def start_cloudflare_tunnel(port: int) -> str | None:
     now_m = time.monotonic()
     if _tunnel_429_until > now_m:
         rem = max(1, int(math.ceil(_tunnel_429_until - now_m)))
-        _tunnel_error = f"Cloudflare rate-limited (429) — try again in {rem}s or use Custom Tunnel"
+        _tunnel_error = f"Cloudflare rate-limited (429) - try again in {rem}s or use Custom Tunnel"
         log.warning(f"Skipping Quick Tunnel start during 429 cooldown ({rem}s remaining)")
         return None
 
     cf = _find_cloudflared()
     if not cf or not os.path.exists(cf):
         _tunnel_error = "cloudflared.exe not found"
-        log.warning("cloudflared not found — listen-along tunnel unavailable")
+        log.warning("cloudflared not found - listen-along tunnel unavailable")
         return None
 
     proc = None
@@ -3119,8 +3122,8 @@ def start_cloudflare_tunnel(port: int) -> str | None:
             if _is_rate_limit_line(line):
                 rate_limited = True
                 _tunnel_429_until = time.monotonic() + TUNNEL_429_COOLDOWN_SEC
-                _tunnel_error = "Cloudflare rate-limited (429) — wait 90s or use Custom Tunnel"
-                log.warning("Cloudflare Quick Tunnel rate-limited (429) — entering 90s cooldown")
+                _tunnel_error = "Cloudflare rate-limited (429) - wait 90s or use Custom Tunnel"
+                log.warning("Cloudflare Quick Tunnel rate-limited (429) - entering 90s cooldown")
                 break
             if found_url is None:
                 m = url_pat.search(line)
@@ -3148,7 +3151,7 @@ def start_cloudflare_tunnel(port: int) -> str | None:
             _cf_process = None
         if not _tunnel_error and _listen_along_enabled:
             if found_url and not registered:
-                _tunnel_error = "Tunnel failed to register — ISP/firewall may be blocking Cloudflare"
+                _tunnel_error = "Tunnel failed to register - ISP/firewall may be blocking Cloudflare"
             else:
                 _tunnel_error = "Could not establish Cloudflare Quick Tunnel"
         log.warning(f"Cloudflare Quick Tunnel failed (url={bool(found_url)}, registered={registered}): {_tunnel_error}")
@@ -3178,7 +3181,7 @@ def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
     cf = _find_cloudflared()
     if not cf or not os.path.exists(cf):
         _tunnel_error = "cloudflared.exe not found"
-        log.warning("cloudflared not found — custom tunnel unavailable")
+        log.warning("cloudflared not found - custom tunnel unavailable")
         return None
 
     proc = None
@@ -3236,7 +3239,7 @@ def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
             if proc.poll() is not None:
                 _tunnel_error = f"Custom tunnel exited early (code {proc.returncode})"
             else:
-                _tunnel_error = "Custom tunnel failed to register — check token and network"
+                _tunnel_error = "Custom tunnel failed to register - check token and network"
         log.warning(f"Custom Cloudflare tunnel failed (registered={registered}): {_tunnel_error}")
         return None
     except Exception as e:
@@ -3249,7 +3252,7 @@ def start_custom_cloudflare_tunnel(token: str, public_url: str) -> str | None:
 
 
 def _check_url_alive(url: str) -> bool:
-    """Quick HTTP check — does the tunnel URL still respond?"""
+    """Quick HTTP check - does the tunnel URL still respond?"""
     try:
         import urllib.request
         with urllib.request.urlopen(url + "/", timeout=6) as r:
@@ -3508,7 +3511,7 @@ class DiscordRPC:
                 and (time.monotonic() - self._paused_since_mono) >= PAUSED_TIMEOUT_SEC
             ):
                 self._paused_timed_out = True
-                log.info(f"Paused presence timed out after {PAUSED_TIMEOUT_SEC}s idle — hiding Discord card")
+                log.info(f"Paused presence timed out after {PAUSED_TIMEOUT_SEC}s idle - hiding Discord card")
                 self._clear_discord_only()
 
     def _set_connected(self, state: bool):
@@ -3790,7 +3793,7 @@ class DiscordRPC:
                 self._has_active_presence = True
                 if broadcast:
                     log.info(
-                        f"Updated: {title} \u2014 {artist} paused={paused} live={is_live} "
+                        f"Updated: {title} - {artist} paused={paused} live={is_live} "
                         f"behind={int(behind_live)}s rate={rate:g}x cur={cur_int}s dur={dur}s "
                         f"listeners={listeners} (ListenAlong: {_listen_along_enabled})"
                     )
@@ -4095,7 +4098,7 @@ def main():
         threading.Thread(target=_discord_ipc_loop, daemon=True, name="Discord-IPC").start()
 
         if replay_cache:
-            log.info("Promoted from SLAVE to MASTER — replaying cached settings & state")
+            log.info("Promoted from SLAVE to MASTER - replaying cached settings & state")
             if slave_cache["rpc_settings"] is not None:
                 handle_msg(slave_cache["rpc_settings"])
             if slave_cache["password"] is not None:
@@ -4459,7 +4462,7 @@ def main():
         try:
             msg = read_message()
             if msg is None:
-                log.info("stdin EOF \u2014 extension closed the port, exiting")
+                log.info("stdin EOF - extension closed the port, exiting")
                 shutdown()
                 break
 

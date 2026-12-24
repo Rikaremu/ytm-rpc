@@ -8,7 +8,7 @@ own copyright and license terms below.
 
 
 ================================================================================
-1. pypresence (4.6.2) — MIT License
+1. pypresence (4.6.2) - MIT License
 https://github.com/qwertyquerty/pypresence
 ================================================================================
 
@@ -36,7 +36,7 @@ SOFTWARE.
 
 
 ================================================================================
-2. websockets (17.1) — BSD 3-Clause License
+2. websockets (17.1) - BSD 3-Clause License
 https://github.com/python-websockets/websockets
 ================================================================================
 
@@ -67,7 +67,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-3. PyInstaller (6.22.3) — GPLv2 with Bootloader Exception
+3. PyInstaller (6.22.3) - GPLv2 with Bootloader Exception
 https://github.com/pyinstaller/pyinstaller
 ================================================================================
 
@@ -722,7 +722,7 @@ SOFTWARE.
 
 
 ================================================================================
-4. Python (3.14.5) — Python Software Foundation License
+4. Python (3.14.5) - Python Software Foundation License
 https://www.python.org/
 ================================================================================
 
@@ -806,7 +806,7 @@ PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2
 
 
 ================================================================================
-5. cloudflared — Apache License, Version 2.0
+5. cloudflared - Apache License, Version 2.0
 https://github.com/cloudflare/cloudflared
 ================================================================================
 

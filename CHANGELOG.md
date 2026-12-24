@@ -2,7 +2,7 @@
 ## Date: 2026-12-24 (v1.5.1 - 0.05x Smooth PLL Sync, Optional WebRTC Live Audio P2P Mode, Faster Tunnel Startup & Dual-Browser Fixes)
 
 ### Added
-- **0.05x Native Playback Speed + Smooth PLL Sync (`LISTENER_HTML`):** Replaced YouTube's `0.25x` preset snapping with `0.05x` precision (`0.25x–2.00x`, so `1.05x`, `1.15x`, `1.65x`, etc. lock 1:1 with zero drift), a smooth `±0.05x` Phase-Locked Loop (PLL) for in-between speeds (e.g. `1.69x` via `1.70x`/`1.65x`), and automatic WebSocket `RTT / 2` latency compensation.
+- **0.05x Native Playback Speed + Smooth PLL Sync (`LISTENER_HTML`):** Replaced YouTube's `0.25x` preset snapping with `0.05x` precision (`0.25x-2.00x`, so `1.05x`, `1.15x`, `1.65x`, etc. lock 1:1 with zero drift), a smooth `±0.05x` Phase-Locked Loop (PLL) for in-between speeds (e.g. `1.69x` via `1.70x`/`1.65x`), and automatic WebSocket `RTT / 2` latency compensation.
 - **Optional Live Audio Stream Mode (WebRTC P2P Tree) + Audio Quality & Editable Room Limit:** Under **Settings → Listen Along → Sync Mode**, choose between **YT Sync** (default, zero host upload, works behind any CGNAT) and **Live Audio** (captures the host tab's audio and streams Hi-Fi stereo Opus via a BFS shallowest-first 1→4→16 WebRTC P2P relay tree with `contentHint="music"`, `usedtx=0`, `useinbandfec=1`, selectable `96k` / `128k` / `192k` Audio Quality, subtree-preserving `replaceTrack()` healing, desktop-first / mobile leaf-only placement, 2-failure NAT circuit breaker, and depth-aware lip-sync when watching muted video alongside Live Audio). Also adds an editable **Max Listeners** setting (auto-capped at `200` for Cloudflare YT Sync; custom higher limits allowed in Live Audio). Clear info boxes explain what each mode does and requires.
 - **Listener Sync & Audio Options + Dual-Mode Resync (`LISTENER_HTML`):**
   - Added collapsible **Sync & Audio Options** (`T`) with a per-listener **Sync Offset** slider (`-500ms` to `+500ms` for Bluetooth lag in YT Sync, adapting to **Extra Audio Buffer** `0ms..+500ms` in Live Audio) and a toggleable **Beat Glow** (`AnalyserNode` reactive album ring in Live Audio, respects `prefers-reduced-motion`).
@@ -15,6 +15,7 @@
 - **Dual-Browser Listen Along Overwrite (`extension/background.js`):** A second (Slave) browser opening on startup no longer sends `TUNNEL_OFF` to Master and kills an active Listen Along session, and also displays host reaction toasts while Master's tunnel is live.
 - **Startup Settings Race (`extension/background.js`):** Gated initial `syncBridgeSettings()` on `settingsLoaded === true` so `READY` never pushes default settings before `storage.local` finishes loading.
 - **Instant YouTube SPA Updates (`extension/content.js`):** Added `yt-navigate-finish` and `durationchange` listeners for faster video/duration updates.
+- **Cross-Browser WebRTC Live Audio Fixes (`bridge/ytm_bridge.py`, `extension/content.js`):** Kept local `setLocalDescription()` SDP unmodified (preventing Firefox `InvalidModificationError` during Hi-Fi Opus negotiation while preserving Hi-Fi stereo Opus parameters on the wire and remote descriptions), avoided stopping Chrome's shared MSE capture track sink across track switches, and added automatic post-switch recapture + silence watchdog recovery.
 
 ## Date: 2026-12-23 (v1.5.0 - Master/Slave Failover, Richer Discord Display, Host Reaction Toasts, Listen Along Polish & Shortcuts)
 
@@ -28,7 +29,7 @@
   - Dynamic blurred album-art ambient backdrop behind the player card.
   - One-click **Resync** button (`R`) next to Audio/Video & Volume controls.
   - Optional **Host Display Name** (stored locally, shown as `with <Name>`, leave blank to stay anonymous).
-  - Keyboard shortcuts on the listener page (`M` mute, `V` video/audio toggle, `R` resync, `1–6` reactions).
+  - Keyboard shortcuts on the listener page (`M` mute, `V` video/audio toggle, `R` resync, `1-6` reactions).
 - **Popup Quick Listen Along Toggle:** One-click headphones toggle right on the main popup screen without opening Settings.
 - **Optional Browser Keyboard Shortcuts (`commands`):** Bind Play/Pause, Next, Previous, and Stop/Resume RPC in your browser's extension shortcut settings (zero extra permissions).
 - **Setup GUI Diagnostics (`installer.py`):** Added one-click **Bridge log** and **Copy diagnostics** (automatically redacts user paths, tokens, and passwords) to `ytm-rpc-setup.exe`.
@@ -131,7 +132,7 @@
   - Bumped Firefox `strict_min_version` to `140.0` for clean `data_collection_permissions` validation on AMO.
   - Removed redundant mirrored `source/` directory, `installer_experimental.py`, `extension/manifest.json`, and legacy `install.ps1`.
 
-## Date: 2026-12-04 (v1.2.0 Stable — Security Hardening, Chrome Auto-Sync & Store Hygiene)
+## Date: 2026-12-04 (v1.2.0 Stable - Security Hardening, Chrome Auto-Sync & Store Hygiene)
 
 ### Fixed & Added
 - **Installer Chrome Detection & Uninstall Fixes (`installer.py` / `installer_experimental.py`):**
@@ -164,7 +165,7 @@
 - **Spotify-Style Pause Behavior:** Pausing cleanly hides the Discord RPC card (no ugly green fallback timer and no mismatched progress bars) while keeping Listen Along WebSocket listeners connected (`⏸ Host paused`), and immediately restores the card with your saved session time and listener count when you press Play again.
 - **Live Listener Count in RPC:** Automatically appends `· 🎧 X listening` to Line 2 whenever 1+ listeners are connected to your Listen Along stream (debounced 1.5s so bursts of joins collapse into a single RPC update).
 - **Live Drift Telemetry:** Added a live `drift: ±0.00s` readout right next to `events: N` on the Listen Along web player (color-coded green `<= 0.6s`, amber `<= 2.2s`, red `> 2.2s`).
-- **Initial Buffering Compensation:** Automatically compensates for YouTube IFrame initial load/buffering latency the moment playback transitions to `PLAYING`, snapping listeners within ~0.25–0.5s of the host.
+- **Initial Buffering Compensation:** Automatically compensates for YouTube IFrame initial load/buffering latency the moment playback transitions to `PLAYING`, snapping listeners within ~0.25-0.5s of the host.
 - **High-Precision Timestamps & Late-Join Advancement:** `content.js` now sends millisecond-precision float `currentTime` instead of `Math.floor`, and the WebSocket server advances cached `currentTime` via monotonic host time when a new listener joins mid-song.
 - **Smart Drift Correction:** Dynamically checks `player.getAvailablePlaybackRates()` for a subtle speed nudge (`<= 1.12x` / `>= 0.88x`), falling back to a cooldown-protected clean seek (`> 2.2s` drift, `4s` cooldown) so music never chipmunks at `1.25x`. Intentional big host jumps (`> 6.0s`) bypass the 4s cooldown (1s guard) for instant snap-to-seek even right after a track change.
 - **Restored Working WS+HTTP Source & Tunnel Validation:** Restored the proven `websockets` (`WS+HTTP`) server into `bridge/ytm_bridge.py` and rejected `api.trycloudflare.com` from being saved or reused in `tunnel_url.txt`.

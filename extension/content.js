@@ -463,6 +463,7 @@
   let rtcRefreshTimers = [];
   let rtcRefreshPendingForce = false;
   let rtcNeedsTrackSwap = false;
+  let rtcSilenceTimer = null;
 
   function enableHiFiOpus(sdp, bitrateBps) {
     if (!sdp || typeof sdp !== "string") return sdp;
@@ -515,6 +516,7 @@
     for (const id of rtcRefreshTimers) clearTimeout(id);
     rtcRefreshTimers = [];
     rtcRefreshPendingForce = false;
+    if (rtcSilenceTimer) { clearTimeout(rtcSilenceTimer); rtcSilenceTimer = null; }
   }
 
   function closeAllHostRtc() {
@@ -524,11 +526,6 @@
       try { pc.close(); } catch (_) {}
     }
     rtcHostPcs.clear();
-    if (rtcCapturedStream) {
-      try {
-        for (const t of rtcCapturedStream.getTracks()) t.stop();
-      } catch (_) {}
-    }
     rtcCapturedVideo = null;
     rtcCapturedSrc = "";
     rtcCapturedStream = null;
@@ -540,10 +537,9 @@
     scheduleHostAudioRefresh(true);
   }
 
-  function pushTrackToHostPeers(track, prevTracksToStop) {
+  function pushTrackToHostPeers(track) {
     if (!track) return;
     try { if ("contentHint" in track) track.contentHint = "music"; } catch (_) {}
-    const swaps = [];
     for (const pc of rtcHostPcs.values()) {
       if (pc._lastTrackId === track.id) continue;
       try {
@@ -554,23 +550,66 @@
         if (sender && typeof sender.replaceTrack === "function") {
           pc._audioSender = sender;
           pc._lastTrackId = track.id;
-          swaps.push(
-            sender.replaceTrack(track).then(() => applyHostSenderBitrate(pc)).catch(() => {
-              pc._lastTrackId = null;
-            })
-          );
+          sender.replaceTrack(track).then(() => applyHostSenderBitrate(pc)).catch(() => {
+            pc._lastTrackId = null;
+          });
         }
       } catch (_) {}
     }
-    if (prevTracksToStop && prevTracksToStop.length) {
-      Promise.all(swaps).then(() => {
-        for (const oldT of prevTracksToStop) {
-          if (oldT && oldT.id !== track.id) {
-            try { oldT.stop(); } catch (_) {}
+  }
+
+  function scheduleSilenceWatchdog(attemptNum = 0) {
+    if (rtcSilenceTimer) { clearTimeout(rtcSilenceTimer); rtcSilenceTimer = null; }
+    if (rtcHostPcs.size === 0 || attemptNum >= 2) return;
+    rtcSilenceTimer = setTimeout(() => {
+      rtcSilenceTimer = null;
+      if (rtcHostPcs.size === 0) return;
+      const video = getPrimaryVideo();
+      if (!video || video.paused || video.muted || video.volume <= 0.01 || (video.currentTime || 0) < 1.5) return;
+      const firstPc = rtcHostPcs.values().next().value;
+      if (
+        !firstPc ||
+        typeof firstPc.getStats !== "function" ||
+        (firstPc.iceConnectionState !== "connected" && firstPc.iceConnectionState !== "completed")
+      ) {
+        return;
+      }
+      const readStats = () => firstPc.getStats().then((report) => {
+        let energy = null;
+        let bytes = null;
+        report.forEach((st) => {
+          if (st.type === "media-source" && st.kind === "audio" && typeof st.totalAudioEnergy === "number") {
+            energy = st.totalAudioEnergy;
           }
-        }
-      }).catch(() => {});
-    }
+          if (st.type === "outbound-rtp" && (st.kind === "audio" || st.mediaType === "audio") && typeof st.bytesSent === "number") {
+            bytes = st.bytesSent;
+          }
+        });
+        return { energy, bytes };
+      }).catch(() => null);
+
+      readStats().then((s1) => {
+        if (!s1 || s1.energy === null || rtcHostPcs.size === 0) return;
+        setTimeout(() => {
+          const v2 = getPrimaryVideo();
+          if (!v2 || v2.paused || v2.muted || v2.volume <= 0.01 || rtcHostPcs.size === 0) return;
+          readStats().then((s2) => {
+            if (!s2 || s2.energy === null) return;
+            const dEnergy = s2.energy - s1.energy;
+            const dBytes = (s1.bytes !== null && s2.bytes !== null) ? (s2.bytes - s1.bytes) : 0;
+            // Only recapture when truly digital zero silence (very low energy AND tiny Opus silence bitrate)
+            if (dEnergy < 0.000001 && (s1.bytes === null || dBytes < 1500)) {
+              const res = getHostAudioStream(true);
+              if (res && res.stream) {
+                const t = res.stream.getAudioTracks()[0];
+                if (t && t.readyState === "live") pushTrackToHostPeers(t);
+              }
+              scheduleSilenceWatchdog(attemptNum + 1);
+            }
+          });
+        }, 1100);
+      });
+    }, 1800);
   }
 
   function scheduleHostAudioRefresh(forceRecapture = false) {
@@ -583,19 +622,21 @@
     const attempt = (force, isFinal) => {
       if (isFinal) rtcRefreshPendingForce = false;
       if (rtcHostPcs.size === 0) return;
+      const v = getPrimaryVideo();
+      // Wait for playback to actually start advancing if still buffering at 0s
+      if (force && v && !v.paused && v.readyState < 3 && !isFinal) return;
       const res = getHostAudioStream(force);
       if (res && res.stream) {
         const t = res.stream.getAudioTracks()[0];
         if (t && t.readyState === "live") {
-          pushTrackToHostPeers(t, null);
+          pushTrackToHostPeers(t);
         }
       }
+      if (isFinal) scheduleSilenceWatchdog(0);
     };
-    // Run shortly after the event AND follow up once Chrome's MSE audio decoder is actively outputting PCM
-    rtcRefreshTimers.push(setTimeout(() => attempt(effectiveForce, !effectiveForce), 180));
+    rtcRefreshTimers.push(setTimeout(() => attempt(effectiveForce, !effectiveForce), 220));
     if (effectiveForce) {
-      rtcRefreshTimers.push(setTimeout(() => attempt(true, false), 650));
-      rtcRefreshTimers.push(setTimeout(() => attempt(true, true), 1400));
+      rtcRefreshTimers.push(setTimeout(() => attempt(true, true), 900));
     }
   }
 
@@ -612,7 +653,6 @@
     ) {
       return { stream: rtcCapturedStream, error: null };
     }
-    const prevTracks = rtcCapturedStream ? rtcCapturedStream.getAudioTracks().slice() : [];
     try {
       let raw = null;
       if (typeof video.captureStream === "function") {
@@ -624,7 +664,7 @@
       }
       const audioTracks = raw.getAudioTracks();
       if (!audioTracks || audioTracks.length === 0) {
-        return { stream: null, error: "No audio track available yet — start playing a track first." };
+        return { stream: null, error: "No audio track available yet - start playing a track first." };
       }
       for (const tr of audioTracks) {
         try { if ("contentHint" in tr) tr.contentHint = "music"; } catch (_) {}
@@ -657,8 +697,8 @@
           }
         });
       }
-      // Push fresh track seamlessly to all existing peers via replaceTrack(), then stop old replaced tracks
-      pushTrackToHostPeers(primaryTrack, prevTracks);
+      // Push fresh track seamlessly to all existing peers via replaceTrack()
+      pushTrackToHostPeers(primaryTrack);
       return { stream: audioOnly, error: null };
     } catch (err) {
       return { stream: null, error: (err && err.message) || "Audio capture blocked (DRM or restricted media)." };
@@ -671,7 +711,8 @@
       try { rtcHostPcs.get(peerId).close(); } catch (_) {}
       rtcHostPcs.delete(peerId);
     }
-    const { stream, error } = getHostAudioStream(false);
+    // Always capture fresh for the first active peer so stale streams from prior songs are never reused
+    const { stream, error } = getHostAudioStream(rtcHostPcs.size === 0);
     if (!stream) {
       try {
         _br.runtime.sendMessage({ type: "HOST_RTC_UNAVAILABLE", reason: error }, () => {
@@ -710,22 +751,26 @@
       }
     };
     pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === "failed" || pc.iceConnectionState === "closed") {
+      if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+        scheduleSilenceWatchdog(0);
+      } else if (pc.iceConnectionState === "failed" || pc.iceConnectionState === "closed") {
         if (rtcHostPcs.get(peerId) === pc) {
           try { pc.close(); } catch (_) {}
           rtcHostPcs.delete(peerId);
+          if (rtcHostPcs.size === 0) closeAllHostRtc();
         }
       }
     };
     pc.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: false })
       .then((offer) => {
-        offer.sdp = enableHiFiOpus(offer.sdp, rtcBitrateKbps * 1000);
+        // Keep local setLocalDescription unmodified for strict W3C compliance (Firefox rejects local SDP munging)
         return pc.setLocalDescription(offer).then(() => offer);
       })
       .then((offer) => {
+        const wireSdp = enableHiFiOpus(offer.sdp, rtcBitrateKbps * 1000);
         try {
           _br.runtime.sendMessage(
-            { type: "HOST_RTC_SIGNAL", to: peerId, signal: { sdp: { type: offer.type, sdp: offer.sdp } } },
+            { type: "HOST_RTC_SIGNAL", to: peerId, signal: { sdp: { type: offer.type, sdp: wireSdp } } },
             () => { if (_br.runtime.lastError) {} }
           );
         } catch (_) {}
@@ -734,6 +779,7 @@
         if (rtcHostPcs.get(peerId) === pc) {
           try { pc.close(); } catch (_) {}
           rtcHostPcs.delete(peerId);
+          if (rtcHostPcs.size === 0) closeAllHostRtc();
         }
       });
   }
@@ -747,6 +793,7 @@
         sdp: enableHiFiOpus(sig.sdp.sdp, rtcBitrateKbps * 1000),
       };
       pc.setRemoteDescription(new RTCSessionDescription(mungedAns))
+        .catch(() => pc.setRemoteDescription(new RTCSessionDescription(sig.sdp)))
         .then(() => {
           pc._remoteSet = true;
           applyHostSenderBitrate(pc);
@@ -843,6 +890,7 @@
     if (msg.type === "RTC_PEER_LEFT" && msg.peerId) {
       const pc = rtcHostPcs.get(msg.peerId);
       if (pc) { try { pc.close(); } catch (_) {} rtcHostPcs.delete(msg.peerId); }
+      if (rtcHostPcs.size === 0) closeAllHostRtc();
       return;
     }
     if (msg.type === "RTC_RESET") {

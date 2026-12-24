@@ -483,7 +483,7 @@ function renderSettings(scrollTargetId) {
 
   // Sub-sections shown when Listen Along is enabled
   if (settings.listenAlong) {
-    // Sync Mode (YouTube Sync 0.05x+PLL vs Live Audio P2P WebRTC) — updates in-place with zero scroll jump!
+    // Sync Mode (YouTube Sync 0.05x+PLL vs Live Audio P2P WebRTC) - updates in-place with zero scroll jump!
     const modeSec = el("div", "pw-settings sub-reveal");
     modeSec.id = "sec-sync-mode";
     const modeDetails = el("div");
@@ -505,7 +505,7 @@ function renderSettings(scrollTargetId) {
         infoBox.appendChild(el(
           "div",
           "info-box-note",
-          `Needs: ~${curBitrate}\u2013${curBitrate * 4} kbps host upload while playing + public STUN (direct P2P shares IP with room peers). Strict CGNAT/mobile listeners auto-fall back to YT Sync.`
+          `Needs: ~${curBitrate}-${curBitrate * 4} kbps host upload while playing + public STUN (direct P2P shares IP with room peers). Strict CGNAT/mobile listeners auto-fall back to YT Sync.`
         ));
       } else {
         const titleRow = el("div", "info-box-title");
@@ -584,7 +584,7 @@ function renderSettings(scrollTargetId) {
           limStatus.textContent = "Auto-adjusted to 200 (max for YT Sync on Cloudflare)";
         } else if (curMode === "webrtc" && val > 200) {
           limStatus.className = "pw-status warn";
-          limStatus.textContent = `Limit set to ${val} — higher rooms add relay hops & signaling load`;
+          limStatus.textContent = `Limit set to ${val} - higher rooms add relay hops & signaling load`;
         } else if (curMode === "youtube" && rawLim > 200) {
           limStatus.className = "pw-status warn";
           limStatus.textContent = "Capped at 200 while in YT Sync mode";
