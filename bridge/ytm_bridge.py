@@ -1333,12 +1333,14 @@ window.onYouTubeIframeAPIReady=function(){
             }
             return;
           }
-          // Compensate for initial YouTube iframe buffering the exact instant audio begins playing
+          // Compensate for initial YouTube iframe buffering the exact instant playback begins
           if(pendingBufferSync){
             pendingBufferSync=false;
             var hostT=getVideoTargetTime();
             var playT=player.getCurrentTime?player.getCurrentTime():0;
-            if(Math.abs(hostT-playT)>BUFFER_SYNC_MIN_SEC){
+            // In muted Live Audio video mode, let <1.4s offsets glide smoothly via +-0.05x PLL instead of double-buffering
+            var minJump=(isUsingLiveAudio()&&videoMode)?1.4:BUFFER_SYNC_MIN_SEC;
+            if(Math.abs(hostT-playT)>minJump){
               lastSeekAt=performance.now();
               var target=Math.min(hostT+SEEK_LEAD_SEC*hostRate,localDur>0?localDur:hostT+SEEK_LEAD_SEC*hostRate);
               try{player.seekTo(target,true);}catch(_){}
@@ -1613,9 +1615,11 @@ function applyState(state,reuseClock){
         pendingBufferSync=false;
         player.cueVideoById({videoId:vid,startSeconds:startAt});
       } else {
+        // Pre-lead fresh load by ~0.9s to absorb iframe startup buffer and avoid a double-seek stutter
+        var loadAt=Math.min(startAt+0.9*hostRate,localDur>0?localDur:startAt+0.9*hostRate);
         pendingBufferSync=true;
         lastSeekAt=performance.now();
-        player.loadVideoById({videoId:vid,startSeconds:startAt});
+        player.loadVideoById({videoId:vid,startSeconds:loadAt});
       }
     }
     setRateSafe(targetRate);
@@ -1624,6 +1628,15 @@ function applyState(state,reuseClock){
     if(paused&&st===YT.PlayerState.PLAYING){
       player.pauseVideo();
     } else if(!paused&&st!==YT.PlayerState.PLAYING&&st!==YT.PlayerState.BUFFERING){
+      if(!localLive){
+        var resumeTarget=getVideoTargetTime();
+        var curPlay=player.getCurrentTime?player.getCurrentTime():0;
+        if(Math.abs(curPlay-resumeTarget)>1.2){
+          var jumpAt=Math.min(resumeTarget+SEEK_LEAD_SEC*hostRate,localDur>0?localDur:resumeTarget+SEEK_LEAD_SEC*hostRate);
+          lastSeekAt=performance.now();
+          try{player.seekTo(jumpAt,true);}catch(_){}
+        }
+      }
       pendingBufferSync=!localLive;
       player.playVideo();
       setRateSafe(targetRate);
