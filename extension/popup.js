@@ -116,6 +116,7 @@ function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls  != null) e.className   = cls;
   if (text != null) e.textContent = text;
+  if (tag === "a") e.draggable = false;
   return e;
 }
 
@@ -160,6 +161,7 @@ let settings = {
   customTunnelToken: "",
 };
 let showSettings = false;
+let renderedView = null;
 
 function liveTime() {
   if (!snapshot || snapshot.paused || snapshot.isLive) return snapshot ? snapshot.currentTime : 0;
@@ -328,20 +330,52 @@ function makeListenAlongBar() {
 }
 
 // Settings panel
+function makeToggle(checked, onChange) {
+  const tog = el("label", "toggle");
+  tog.draggable = false;
+  const inp = document.createElement("input");
+  inp.type = "checkbox";
+  inp.checked = Boolean(checked);
+  inp.addEventListener("change", () => onChange(inp.checked));
+  // Never eat a click if the pointer drifts slightly off the 38px switch before mouseup
+  tog.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    const startX = ev.clientX;
+    const startY = ev.clientY;
+    const startChecked = inp.checked;
+    const onUp = (upEv) => {
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onCancel, true);
+      if (tog.contains(upEv.target)) return; // native label click will handle it
+      const dx = upEv.clientX - startX;
+      const dy = upEv.clientY - startY;
+      if (Math.abs(dy) <= 24 && Math.abs(dx) <= 44) {
+        const next = dx >= 10 ? true : (dx <= -10 ? false : !startChecked);
+        if (next !== inp.checked) {
+          inp.checked = next;
+          inp.dispatchEvent(new Event("change"));
+        }
+      }
+    };
+    const onCancel = () => {
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onCancel, true);
+    };
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onCancel, true);
+  });
+  tog.appendChild(inp);
+  tog.appendChild(el("span", "slider"));
+  return tog;
+}
+
 function makeToggleRow(title, desc, checked, onChange) {
   const row = el("div", "setting-row");
   const lbl = el("div", "setting-label");
   lbl.appendChild(el("div", "setting-name", title));
   lbl.appendChild(el("div", "setting-desc", desc));
-  const tog = el("label", "toggle");
-  const inp = document.createElement("input");
-  inp.type = "checkbox";
-  inp.checked = Boolean(checked);
-  inp.addEventListener("change", () => onChange(inp.checked));
-  tog.appendChild(inp);
-  tog.appendChild(el("span", "slider"));
   row.appendChild(lbl);
-  row.appendChild(tog);
+  row.appendChild(makeToggle(checked, onChange));
   return row;
 }
 
@@ -404,6 +438,7 @@ function flashSavedBtn(btn, label) {
 }
 
 function renderSettings(scrollTargetId) {
+  renderedView = "settings";
   const prevPanel = root.querySelector(".settings-panel");
   const prevScroll = prevPanel ? prevPanel.scrollTop : 0;
 
@@ -667,16 +702,10 @@ function renderSettings(scrollTargetId) {
     const reactLbl = el("div");
     reactLbl.appendChild(el("div", "setting-name", "On-Screen Reactions"));
     reactLbl.appendChild(el("div", "setting-desc", "Show friends' emoji reactions on YouTube Music"));
-    const reactTog = el("label", "toggle");
-    const reactCb = document.createElement("input");
-    reactCb.type = "checkbox";
-    reactCb.checked = settings.showHostReactions !== false;
-    reactCb.addEventListener("change", () => {
-      settings.showHostReactions = reactCb.checked;
+    const reactTog = makeToggle(settings.showHostReactions !== false, (v) => {
+      settings.showHostReactions = v;
       _br.runtime.sendMessage({ type: "POPUP_SET_HOST_REACTIONS", value: settings.showHostReactions });
     });
-    reactTog.appendChild(reactCb);
-    reactTog.appendChild(el("span", "slider"));
     reactTop.appendChild(reactLbl);
     reactTop.appendChild(reactTog);
     reactSec.appendChild(reactTop);
@@ -730,12 +759,8 @@ function renderSettings(scrollTargetId) {
     const pwLbl = el("div");
     pwLbl.appendChild(el("div", "setting-name", "Room Password"));
     pwLbl.appendChild(el("div", "setting-desc", "Require a password to join Listen Along"));
-    const pwTog = el("label", "toggle");
-    const pwCb = document.createElement("input");
-    pwCb.type = "checkbox";
-    pwCb.checked = Boolean(settings.roomPasswordEnabled);
-    pwCb.addEventListener("change", () => {
-      settings.roomPasswordEnabled = pwCb.checked;
+    const pwTog = makeToggle(Boolean(settings.roomPasswordEnabled), (v) => {
+      settings.roomPasswordEnabled = v;
       _br.runtime.sendMessage({
         type: "POPUP_SET_ROOM_PASSWORD",
         enabled: settings.roomPasswordEnabled,
@@ -743,8 +768,6 @@ function renderSettings(scrollTargetId) {
       });
       renderSettings(settings.roomPasswordEnabled ? "sec-room-pw" : null);
     });
-    pwTog.appendChild(pwCb);
-    pwTog.appendChild(el("span", "slider"));
     pwTop.appendChild(pwLbl);
     pwTop.appendChild(pwTog);
     pwSec.appendChild(pwTop);
@@ -819,12 +842,8 @@ function renderSettings(scrollTargetId) {
     const ctLbl = el("div");
     ctLbl.appendChild(el("div", "setting-name", "Custom Tunnel"));
     ctLbl.appendChild(el("div", "setting-desc", "Use your own Cloudflare Tunnel & permanent domain"));
-    const ctTog = el("label", "toggle");
-    const ctCb = document.createElement("input");
-    ctCb.type = "checkbox";
-    ctCb.checked = Boolean(settings.customTunnelEnabled);
-    ctCb.addEventListener("change", () => {
-      settings.customTunnelEnabled = ctCb.checked;
+    const ctTog = makeToggle(Boolean(settings.customTunnelEnabled), (v) => {
+      settings.customTunnelEnabled = v;
       _br.runtime.sendMessage({
         type: "POPUP_SET_TUNNEL_CONFIG",
         enabled: settings.customTunnelEnabled,
@@ -833,8 +852,6 @@ function renderSettings(scrollTargetId) {
       });
       renderSettings(settings.customTunnelEnabled ? "sec-custom-tunnel" : null);
     });
-    ctTog.appendChild(ctCb);
-    ctTog.appendChild(el("span", "slider"));
     ctTop.appendChild(ctLbl);
     ctTop.appendChild(ctTog);
     ctSec.appendChild(ctTop);
@@ -1035,6 +1052,7 @@ function stopProgTimer() {
 
 // Render: empty
 function renderEmpty(cleared) {
+  renderedView = "empty";
   stopProgTimer();
   clearRoot();
 
@@ -1087,6 +1105,7 @@ function renderEmpty(cleared) {
 
 // Render: error
 function renderError() {
+  renderedView = "error";
   stopProgTimer();
   dot.className         = "dot off";
   hdrSub.textContent    = "Extension disconnected";
@@ -1113,6 +1132,7 @@ function renderError() {
 
 // Render: player
 function renderPlayer(state, cleared) {
+  renderedView = "player";
   if (!bridgeConnected) {
     dot.className         = "dot warn";
     hdrSub.textContent    = state.paused ? "Paused (No bridge)" : "Playing (No bridge)";
@@ -1312,7 +1332,7 @@ function poll() {
         prevStatusSig !== JSON.stringify(bridgeStatus);
 
       if (state && state.type === "STATE") {
-        const changed = bridgeChanged || !snapshot ||
+        const changed = renderedView !== "player" || bridgeChanged || !snapshot ||
           snapshot.title !== state.title ||
           snapshot.artist !== state.artist ||
           snapshot.paused !== state.paused ||
@@ -1321,8 +1341,9 @@ function poll() {
         snapshotAt = Date.now();
         if (changed && !showSettings) renderPlayer(state, mc);
       } else {
+        const hadPlayer = snapshot !== null;
         snapshot = null;
-        if (!showSettings) renderEmpty(mc);
+        if (!showSettings && (renderedView !== "empty" || hadPlayer || bridgeChanged)) renderEmpty(mc);
       }
     });
   } catch (e) {
