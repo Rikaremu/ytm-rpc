@@ -356,10 +356,16 @@
           if (_clearTimer) { clearTimeout(_clearTimer); _clearTimer = null; }
           setTimeout(() => sendUpdate(true), 250);
         };
-        video.addEventListener("play",       h);
-        video.addEventListener("pause",      h);
-        video.addEventListener("seeked",     h);
-        video.addEventListener("ratechange", h);
+        video.addEventListener("play",           h);
+        video.addEventListener("pause",          h);
+        video.addEventListener("seeked",         h);
+        video.addEventListener("ratechange",     h);
+        video.addEventListener("durationchange", h);
+        video.addEventListener("playing", () => {
+          if (video === getPrimaryVideo() && rtcHostPcs.size > 0) {
+            refreshHostAudioTracks();
+          }
+        });
         video.addEventListener("timeupdate", () => {
           if (video !== getPrimaryVideo()) return;
           if (!video.paused && lastSent && lastSent.type === "STATE" && !lastSent.isLive) {
@@ -396,7 +402,192 @@
   setInterval(sendUpdate, 3000);
   setTimeout(() => sendUpdate(true), 2500);
 
+  window.addEventListener("yt-navigate-finish", () => {
+    hookVideo();
+    if (rtcHostPcs.size > 0) {
+      setTimeout(refreshHostAudioTracks, 500);
+    }
+    setTimeout(() => sendUpdate(true), 400);
+  });
+
+  // --- Optional Live Audio Stream (WebRTC P2P Host Broadcaster) ---
+  // Only activated when host selects Live Audio mode and receives RTC_ASSIGN from the local bridge.
+  const RTC_HOST_ICE = {
+    iceServers: [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }],
+  };
+  const rtcHostPcs = new Map();
+  let rtcCapturedVideo = null;
+  let rtcCapturedStream = null;
+
+  function preferStereoOpus(sdp) {
+    if (!sdp || typeof sdp !== "string") return sdp;
+    const m = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000\/2/i);
+    if (!m) return sdp;
+    const pt = m[1];
+    const re = new RegExp("(a=fmtp:" + pt + "\\s+[^\\r\\n]+)");
+    const params = "stereo=1;sprop-stereo=1;maxaveragebitrate=128000;usedtx=0";
+    if (re.test(sdp)) {
+      return sdp.replace(re, (line) => {
+        let out = line;
+        if (out.indexOf("stereo=") < 0) out += ";stereo=1";
+        if (out.indexOf("sprop-stereo=") < 0) out += ";sprop-stereo=1";
+        if (out.indexOf("maxaveragebitrate=") < 0) out += ";maxaveragebitrate=128000";
+        if (out.indexOf("usedtx=") < 0) out += ";usedtx=0";
+        return out;
+      });
+    }
+    return sdp.replace(new RegExp("(a=rtpmap:" + pt + "\\s+opus\\/48000\\/2[^\\r\\n]*)"), "$1\r\na=fmtp:" + pt + " " + params);
+  }
+
+  function closeAllHostRtc() {
+    for (const pc of rtcHostPcs.values()) {
+      try { pc.close(); } catch (_) {}
+    }
+    rtcHostPcs.clear();
+    rtcCapturedVideo = null;
+    rtcCapturedStream = null;
+  }
+
+  function refreshHostAudioTracks() {
+    if (rtcHostPcs.size === 0) return;
+    getHostAudioStream();
+  }
+
+  function getHostAudioStream() {
+    const video = getPrimaryVideo();
+    if (!video) return { stream: null, error: "No active video element to capture audio from." };
+    if (
+      rtcCapturedVideo === video &&
+      rtcCapturedStream &&
+      rtcCapturedStream.getAudioTracks().some((t) => t.readyState === "live")
+    ) {
+      return { stream: rtcCapturedStream, error: null };
+    }
+    try {
+      let raw = null;
+      if (typeof video.captureStream === "function") {
+        raw = video.captureStream();
+      } else if (typeof video.mozCaptureStream === "function") {
+        raw = video.mozCaptureStream();
+      } else {
+        return { stream: null, error: "Browser does not support media element audio capture." };
+      }
+      const audioTracks = raw.getAudioTracks();
+      if (!audioTracks || audioTracks.length === 0) {
+        return { stream: null, error: "No audio track available yet — start playing a track first." };
+      }
+      const audioOnly = new MediaStream(audioTracks);
+      rtcCapturedVideo = video;
+      rtcCapturedStream = audioOnly;
+      audioTracks[0].addEventListener("ended", () => {
+        if (rtcCapturedStream === audioOnly) {
+          rtcCapturedStream = null;
+          setTimeout(refreshHostAudioTracks, 400);
+        }
+      }, { once: true });
+      // If active peers exist and the video element or track was swapped, push the fresh track seamlessly
+      for (const pc of rtcHostPcs.values()) {
+        try {
+          const sender = pc.getSenders().find((s) => s.track && s.track.kind === "audio");
+          if (sender && audioTracks[0]) sender.replaceTrack(audioTracks[0]).catch(() => {});
+        } catch (_) {}
+      }
+      return { stream: audioOnly, error: null };
+    } catch (err) {
+      return { stream: null, error: (err && err.message) || "Audio capture blocked (DRM or restricted media)." };
+    }
+  }
+
+  function handleHostRtcAssign(peerId) {
+    if (!peerId || typeof RTCPeerConnection === "undefined") return;
+    if (rtcHostPcs.has(peerId)) {
+      try { rtcHostPcs.get(peerId).close(); } catch (_) {}
+      rtcHostPcs.delete(peerId);
+    }
+    const { stream, error } = getHostAudioStream();
+    if (!stream) {
+      try {
+        _br.runtime.sendMessage({ type: "HOST_RTC_UNAVAILABLE", reason: error }, () => {
+          if (_br.runtime.lastError) {}
+        });
+      } catch (_) {}
+      return;
+    }
+    const pc = new RTCPeerConnection(RTC_HOST_ICE);
+    pc._remoteSet = false;
+    pc._pendingIce = [];
+    rtcHostPcs.set(peerId, pc);
+    for (const track of stream.getAudioTracks()) {
+      try { pc.addTrack(track, stream); } catch (_) {}
+    }
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        const cand = ev.candidate.toJSON
+          ? ev.candidate.toJSON()
+          : { candidate: ev.candidate.candidate, sdpMid: ev.candidate.sdpMid, sdpMLineIndex: ev.candidate.sdpMLineIndex };
+        try {
+          _br.runtime.sendMessage({ type: "HOST_RTC_SIGNAL", to: peerId, signal: { candidate: cand } }, () => {
+            if (_br.runtime.lastError) {}
+          });
+        } catch (_) {}
+      }
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === "failed" || pc.iceConnectionState === "closed") {
+        if (rtcHostPcs.get(peerId) === pc) {
+          try { pc.close(); } catch (_) {}
+          rtcHostPcs.delete(peerId);
+        }
+      }
+    };
+    pc.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: false })
+      .then((offer) => {
+        offer.sdp = preferStereoOpus(offer.sdp);
+        return pc.setLocalDescription(offer).then(() => offer);
+      })
+      .then((offer) => {
+        try {
+          _br.runtime.sendMessage(
+            { type: "HOST_RTC_SIGNAL", to: peerId, signal: { sdp: { type: offer.type, sdp: offer.sdp } } },
+            () => { if (_br.runtime.lastError) {} }
+          );
+        } catch (_) {}
+      })
+      .catch(() => {
+        if (rtcHostPcs.get(peerId) === pc) {
+          try { pc.close(); } catch (_) {}
+          rtcHostPcs.delete(peerId);
+        }
+      });
+  }
+
+  function handleHostRtcSignal(fromId, sig) {
+    const pc = rtcHostPcs.get(fromId);
+    if (!pc || !sig) return;
+    if (sig.sdp && sig.sdp.type === "answer") {
+      pc.setRemoteDescription(new RTCSessionDescription(sig.sdp))
+        .then(() => {
+          pc._remoteSet = true;
+          if (pc._pendingIce && pc._pendingIce.length) {
+            const list = pc._pendingIce.splice(0, pc._pendingIce.length);
+            for (const c of list) {
+              pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {});
+    } else if (sig.candidate) {
+      if (pc._remoteSet) {
+        pc.addIceCandidate(new RTCIceCandidate(sig.candidate)).catch(() => {});
+      } else {
+        if (!pc._pendingIce) pc._pendingIce = [];
+        if (pc._pendingIce.length < 64) pc._pendingIce.push(sig.candidate);
+      }
+    }
+  }
+
   window.addEventListener("pagehide", () => {
+    closeAllHostRtc();
     if (lastSent && lastSent.type === "STATE") {
       lastSent = null;
       try {
@@ -459,6 +650,23 @@
     if (msg.type === "GET_STATE") { sendResponse(getState()); return true; }
     if (msg.type === "RESUME")    { sendUpdate(true); }
     if (msg.type === "HOST_REACTION") { showHostReaction(msg.emoji); return; }
+    if (msg.type === "RTC_ASSIGN" && msg.role === "offerer" && msg.peerId) {
+      handleHostRtcAssign(msg.peerId);
+      return;
+    }
+    if (msg.type === "RTC_SIGNAL" && msg.from && msg.signal) {
+      handleHostRtcSignal(msg.from, msg.signal);
+      return;
+    }
+    if (msg.type === "RTC_PEER_LEFT" && msg.peerId) {
+      const pc = rtcHostPcs.get(msg.peerId);
+      if (pc) { try { pc.close(); } catch (_) {} rtcHostPcs.delete(msg.peerId); }
+      return;
+    }
+    if (msg.type === "RTC_RESET") {
+      closeAllHostRtc();
+      return;
+    }
     if (msg.type === "SETTINGS_UPDATED") {
       isYoutubeEnabled = msg.settings.youtubeEnabled;
       sendUpdate(true);

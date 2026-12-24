@@ -2,7 +2,7 @@ const _br = (typeof browser !== "undefined" ? browser : chrome);
 "use strict";
 
 const SAFE_ARTWORK_HOSTS = ["ytimg.com", "googleusercontent.com", "ggpht.com", "gstatic.com"];
-const MIN_BRIDGE_VERSION = "1.5.0";
+const MIN_BRIDGE_VERSION = "1.5.1";
 
 function isValidCustomTunnelUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return false;
@@ -132,15 +132,18 @@ let bridgeStatus = {
   tunnelUrl: null,
   tunnelError: null,
   listenerCount: 0,
+  listenMode: "youtube",
 };
 let settings = {
   listenAlong: false,
+  listenAlongMode: "youtube",
   youtubeEnabled: false,
   roomPasswordEnabled: false,
   roomPassword: "",
   showSessionTimer: true,
   showPaused: false,
   showLyricsButton: false,
+  showPlaybackRate: true,
   statusDisplayType: "details",
   cleanTitles: false,
   ytmApp: "ytmusic",
@@ -249,9 +252,11 @@ function makeListenAlongBar() {
   if (st === "ready" && url && url.startsWith("https://")) {
     const bar = el("div", "la-bar");
     const cnt = bridgeStatus.listenerCount || 0;
+    const isLiveAudio = bridgeStatus.listenMode === "webrtc";
+    const prefix = isLiveAudio ? "Live Audio" : "Listen Along";
     const label = cnt > 0
-      ? `Listen Along \u00b7 ${cnt} listening`
-      : "Listen Along live";
+      ? `${prefix} \u00b7 ${cnt} listening`
+      : `${prefix} live`;
     const info = el("div", "la-info");
     info.title = url;
     info.appendChild(makeSVG("listen", 13));
@@ -342,6 +347,7 @@ function sendRpcSettings() {
     showSessionTimer: settings.showSessionTimer !== false,
     showPaused: Boolean(settings.showPaused),
     showLyricsButton: Boolean(settings.showLyricsButton),
+    showPlaybackRate: settings.showPlaybackRate !== false,
     statusDisplayType: settings.statusDisplayType || "details",
     cleanTitles: Boolean(settings.cleanTitles),
     ytmApp: settings.ytmApp === "youtube" ? "youtube" : "ytmusic",
@@ -416,6 +422,12 @@ function renderSettings() {
     (v) => { settings.showPaused = v; sendRpcSettings(); }
   ));
   panel.appendChild(makeToggleRow(
+    "Playback Speed Badge",
+    "Show 1.25x speed tag on Discord when not at 1x",
+    settings.showPlaybackRate !== false,
+    (v) => { settings.showPlaybackRate = v; sendRpcSettings(); }
+  ));
+  panel.appendChild(makeToggleRow(
     "Clean Track Titles",
     "Strip (Official Video) and upload tags on Discord",
     Boolean(settings.cleanTitles),
@@ -443,6 +455,56 @@ function renderSettings() {
 
   // Sub-sections shown when Listen Along is enabled
   if (settings.listenAlong) {
+    // Sync Mode (YouTube Sync 0.05x+PLL vs Live Audio P2P WebRTC) with clear info box
+    const modeSec = el("div", "pw-settings");
+    const curMode = settings.listenAlongMode === "webrtc" ? "webrtc" : "youtube";
+    const modeRow = makeSegmentedRow(
+      "Sync Mode",
+      "How listeners hear your music",
+      curMode,
+      [
+        { value: "youtube", label: "YT Sync" },
+        { value: "webrtc",  label: "Live Audio" },
+      ],
+      (v) => {
+        settings.listenAlongMode = v;
+        _br.runtime.sendMessage({ type: "POPUP_SET_LISTEN_MODE", mode: v });
+        renderSettings();
+      }
+    );
+    modeRow.style.padding = "0";
+    modeRow.style.borderBottom = "none";
+    modeSec.appendChild(modeRow);
+
+    const infoBox = el("div", "info-box" + (curMode === "webrtc" ? " webrtc" : ""));
+    if (curMode === "webrtc") {
+      infoBox.appendChild(el("div", "info-box-title", "Live Audio Stream (WebRTC P2P \u00b7 Beta)"));
+      infoBox.appendChild(el(
+        "div",
+        null,
+        "Captures your YouTube Music tab's audio and streams 128 kbps stereo Opus via a 1\u21924\u219216 peer relay tree. Syncs any speed (>2x), pitch/EQ, embed-blocked tracks, and skips listener ads."
+      ));
+      infoBox.appendChild(el(
+        "div",
+        "info-box-note",
+        "Needs: ~100\u2013400 kbps host upload while playing + public STUN (direct P2P shares IP with room peers). Strict CGNAT/mobile listeners auto-fall back to YT Sync."
+      ));
+    } else {
+      infoBox.appendChild(el("div", "info-box-title", "YouTube Sync (0.05x + Smooth PLL \u00b7 Recommended)"));
+      infoBox.appendChild(el(
+        "div",
+        null,
+        "Friends load the track in YouTube's embed synced to your clock. Natively locks 0.05x speeds (1.15x, 1.65x) and smoothly nudges in-between speeds (e.g. 1.69x) without hard-seek glitches."
+      ));
+      infoBox.appendChild(el(
+        "div",
+        "info-box-note",
+        "Needs: zero host upload bandwidth; works reliably behind any ISP/CGNAT. Uploader-blocked tracks show synced progress only."
+      ));
+    }
+    modeSec.appendChild(infoBox);
+    panel.appendChild(modeSec);
+
     // On-Screen Host Reactions toggle
     const reactSec = el("div", "pw-settings");
     const reactTop = el("div", "pw-toggle-row");

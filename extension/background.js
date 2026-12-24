@@ -9,18 +9,25 @@ let rpcStopped = false;
 let bridgeConnected = false;
 let bridgeError = null;
 let bridgeVersion = null;
+let isBridgeMaster = null;
+let settingsLoaded = false;
 let bridgeStatus = {
   discordConnected: null,
   tunnelStatus: "off",
   tunnelUrl: null,
   tunnelError: null,
   listenerCount: 0,
+  listenMode: "youtube",
 };
 let reconnectDelay = 2000;
 let reconnectTimer = null;
 
 function applyBridgeStatusMsg(msg) {
   if (!msg || typeof msg !== "object") return;
+  const prevMaster = isBridgeMaster;
+  if ("master" in msg && typeof msg.master === "boolean") {
+    isBridgeMaster = msg.master;
+  }
   if ("discordConnected" in msg) {
     bridgeStatus.discordConnected = typeof msg.discordConnected === "boolean" ? msg.discordConnected : null;
   }
@@ -37,17 +44,26 @@ function applyBridgeStatusMsg(msg) {
   if (typeof msg.listenerCount === "number" && Number.isFinite(msg.listenerCount)) {
     bridgeStatus.listenerCount = Math.max(0, Math.floor(msg.listenerCount));
   }
+  if (typeof msg.listenMode === "string") {
+    bridgeStatus.listenMode = msg.listenMode === "webrtc" ? "webrtc" : "youtube";
+  }
+  // If this Slave browser just promoted to Master after the first browser closed, sync our settings now
+  if (prevMaster === false && isBridgeMaster === true && settingsLoaded) {
+    syncBridgeSettings();
+  }
 }
 
 // Persisted settings
 let settings = {
   listenAlong: false,
+  listenAlongMode: "youtube",
   youtubeEnabled: false,
   roomPasswordEnabled: false,
   roomPassword: "",
   showSessionTimer: true,
   showPaused: false,
   showLyricsButton: false,
+  showPlaybackRate: true,
   statusDisplayType: "details",
   cleanTitles: false,
   ytmApp: "ytmusic",
@@ -66,6 +82,7 @@ function syncBridgeSettings() {
     showSessionTimer: settings.showSessionTimer !== false,
     showPaused: Boolean(settings.showPaused),
     showLyricsButton: Boolean(settings.showLyricsButton),
+    showPlaybackRate: settings.showPlaybackRate !== false,
     statusDisplayType: settings.statusDisplayType || "details",
     cleanTitles: Boolean(settings.cleanTitles),
     ytmApp: settings.ytmApp === "youtube" ? "youtube" : "ytmusic",
@@ -82,6 +99,10 @@ function syncBridgeSettings() {
     hostName: typeof settings.hostName === "string" ? settings.hostName : "",
   });
   postToNative({
+    type: "SET_LISTEN_MODE",
+    mode: settings.listenAlongMode === "webrtc" ? "webrtc" : "youtube",
+  });
+  postToNative({
     type: "SET_TUNNEL_CONFIG",
     enabled: Boolean(settings.customTunnelEnabled),
     url: typeof settings.customTunnelUrl === "string" ? settings.customTunnelUrl : "",
@@ -91,9 +112,11 @@ function syncBridgeSettings() {
 }
 
 _br.storage.local.get("settings", (r) => {
+  settingsLoaded = true;
   if (_br.runtime.lastError) return;
   if (r && r.settings) settings = Object.assign(settings, r.settings);
-  if (bridgeConnected) {
+  // Only push startup settings if we are Master (never let a Slave browser overwrite Master's active tunnel)
+  if (bridgeConnected && isBridgeMaster !== false) {
     syncBridgeSettings();
   }
 });
@@ -152,17 +175,28 @@ function connectNative() {
     }
     if (msg.type === "READY") {
       bridgeVersion = typeof msg.version === "string" ? msg.version : null;
+      isBridgeMaster = Boolean(msg.master);
       applyBridgeStatusMsg(msg);
-      syncBridgeSettings();
+      // Wait for settingsLoaded AND never let a Slave browser clobber Master's live Listen Along on startup
+      if (settingsLoaded && isBridgeMaster !== false) {
+        syncBridgeSettings();
+      }
       if (currentState && !rpcStopped) {
         postToNative({ type: "UPDATE", data: currentState });
       }
     } else if (msg.type === "STATUS" || msg.type === "PONG") {
       applyBridgeStatusMsg(msg);
     } else if (msg.type === "REACTION" && typeof msg.emoji === "string") {
-      if (settings.listenAlong && settings.showHostReactions !== false) {
+      if ((settings.listenAlong || bridgeStatus.tunnelStatus === "ready") && settings.showHostReactions !== false) {
         sendToYTM({ type: "HOST_REACTION", emoji: msg.emoji });
       }
+    } else if (
+      msg.type === "RTC_ASSIGN" ||
+      msg.type === "RTC_SIGNAL" ||
+      msg.type === "RTC_PEER_LEFT" ||
+      msg.type === "RTC_RESET"
+    ) {
+      sendToYTM(msg);
     } else if (msg.type === "ERROR" && msg.message) {
       bridgeError = msg.message;
     }
@@ -173,13 +207,16 @@ function connectNative() {
     bridgeConnected = false;
     bridgeError = (err && err.message) || "Companion app not connected";
     bridgeVersion = null;
+    isBridgeMaster = null;
     bridgeStatus = {
       discordConnected: null,
       tunnelStatus: "off",
       tunnelUrl: null,
       tunnelError: null,
       listenerCount: 0,
+      listenMode: "youtube",
     };
+    sendToYTM({ type: "RTC_RESET" });
     port = null;
     scheduleReconnect();
   });
@@ -317,6 +354,25 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "HOST_RTC_SIGNAL") {
+    if (!sender.tab || !isAllowedYouTubeUrl(sender.tab.url)) return;
+    if (typeof msg.to === "string" && msg.signal && typeof msg.signal === "object") {
+      postToNative({ type: "RTC_SIGNAL", to: msg.to, signal: msg.signal });
+    }
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === "HOST_RTC_UNAVAILABLE") {
+    if (!sender.tab || !isAllowedYouTubeUrl(sender.tab.url)) return;
+    postToNative({
+      type: "RTC_HOST_UNAVAILABLE",
+      reason: typeof msg.reason === "string" ? msg.reason.slice(0, 160) : "Host audio capture unavailable",
+    });
+    sendResponse({ ok: true });
+    return true;
+  }
+
   // Popup-only requests (reject calls originating from content script tabs)
   if (sender.tab) return;
 
@@ -409,6 +465,7 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if ("showSessionTimer" in msg) settings.showSessionTimer = Boolean(msg.showSessionTimer);
     if ("showPaused" in msg) settings.showPaused = Boolean(msg.showPaused);
     if ("showLyricsButton" in msg) settings.showLyricsButton = Boolean(msg.showLyricsButton);
+    if ("showPlaybackRate" in msg) settings.showPlaybackRate = Boolean(msg.showPlaybackRate);
     if ("cleanTitles" in msg) settings.cleanTitles = Boolean(msg.cleanTitles);
     if ("youtubeUseApp" in msg) settings.youtubeUseApp = Boolean(msg.youtubeUseApp);
     if ("statusDisplayType" in msg) {
@@ -427,11 +484,23 @@ _br.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       showSessionTimer: settings.showSessionTimer !== false,
       showPaused: Boolean(settings.showPaused),
       showLyricsButton: Boolean(settings.showLyricsButton),
+      showPlaybackRate: settings.showPlaybackRate !== false,
       statusDisplayType: settings.statusDisplayType || "details",
       cleanTitles: Boolean(settings.cleanTitles),
       ytmApp: settings.ytmApp === "youtube" ? "youtube" : "ytmusic",
       youtubeUseApp: settings.youtubeUseApp !== false,
       youtubeActivityType: settings.youtubeActivityType === "listening" ? "listening" : "watching",
+    });
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === "POPUP_SET_LISTEN_MODE") {
+    settings.listenAlongMode = msg.mode === "webrtc" ? "webrtc" : "youtube";
+    saveSettings();
+    postToNative({
+      type: "SET_LISTEN_MODE",
+      mode: settings.listenAlongMode,
     });
     sendResponse({ ok: true });
     return true;

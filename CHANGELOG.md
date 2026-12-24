@@ -1,4 +1,18 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-24 (v1.5.1 - 0.05x Smooth PLL Sync, Optional WebRTC Live Audio P2P Mode, Faster Tunnel Startup & Dual-Browser Fixes)
+
+### Added
+- **0.05x Native Playback Speed + Smooth PLL Sync (`LISTENER_HTML`):** Replaced YouTube's `0.25x` preset snapping with `0.05x` precision (`0.25x–2.00x`, so `1.05x`, `1.15x`, `1.65x`, etc. lock 1:1 with zero drift) plus a smooth `±0.05x` Phase-Locked Loop (PLL) that absorbs drift and brackets in-between speeds (e.g. `1.69x` via `1.70x`/`1.65x`) without jarring hard-seeks.
+- **Optional Live Audio Stream Mode (WebRTC P2P Tree) with Info Boxes:** Under **Settings → Listen Along → Sync Mode**, choose between **YT Sync** (default, zero host upload, works behind any CGNAT) and **Live Audio** (captures the host tab's audio and streams 128 kbps stereo Opus via a 1→4→16 WebRTC P2P relay tree — supports any speed >2x, custom pitch/EQ, zero listener ads, and embed-blocked tracks, with automatic fallback to YT Sync if NAT/firewall blocks P2P). Clear info boxes explain what each mode does and requires.
+- **Playback Speed Badge Toggle (`showPlaybackRate`):** Opt-out toggle under **Settings → Discord Status** to show or hide the `1.25x` / `1.5x` speed tag on Discord.
+- **Speed-Scaled Discord Progress Bar:** Scales Discord `start`/`end` timestamps by `1 / playbackRate` so Discord's progress bar finishes at the real end of the track when playing faster or slower than `1x`.
+
+### Fixed
+- **Faster Cloudflare Tunnel Startup (`bridge/ytm_bridge.py`):** Removed the unconditional `0.5s` startup sleep and skipped the dead `tunnel_url.txt` HTTP check (`_check_url_alive`, up to 6s) when no live `cloudflared.exe` process is running, plus added YouTube/artwork `<link rel="preconnect">` hints on the Listen Along page.
+- **Dual-Browser Listen Along Overwrite (`extension/background.js`):** A second (Slave) browser opening on startup no longer sends `TUNNEL_OFF` to Master and kills an active Listen Along session, and also displays host reaction toasts while Master's tunnel is live.
+- **Startup Settings Race (`extension/background.js`):** Gated initial `syncBridgeSettings()` on `settingsLoaded === true` so `READY` never pushes default settings before `storage.local` finishes loading.
+- **Instant YouTube SPA Updates (`extension/content.js`):** Added `yt-navigate-finish` and `durationchange` listeners for faster video/duration updates.
+
 ## Date: 2026-12-23 (v1.5.0 - Master/Slave Failover, Richer Discord Display, Host Reaction Toasts, Listen Along Polish & Shortcuts)
 
 ### Added

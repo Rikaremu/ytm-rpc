@@ -97,6 +97,8 @@ LISTENER_HTML = r"""<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Listen Along</title>
+<link rel="preconnect" href="https://www.youtube.com">
+<link rel="preconnect" href="https://i.ytimg.com">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0d0d0d;color:#e0e0e0;min-height:100vh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;padding:16px;position:relative;overflow-x:hidden;}
@@ -121,7 +123,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 .conn.connected{background:#1a3320;color:#1db954}
 .conn.connecting{background:#1f1f1f;color:#555}
 .conn.error{background:#2a1111;color:#ed4245}
-.host-tag{display:none;font-size:11px;color:#9a9a9a;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:58%}
+.mode-pill{display:none;font-size:9px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;padding:3px 7px;border-radius:4px;background:#182436;color:#7ec0ff;margin-left:6px}
+.mode-pill.live-audio{display:inline-block;background:#162921;color:#3de085}
+.mode-pill.fallback{display:inline-block;background:#2a2010;color:#f0b859}
+.conn-left{display:flex;align-items:center;min-width:0}
+.host-tag{display:none;font-size:11px;color:#9a9a9a;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:48%}
 .host-tag.show{display:block}
 .song{font-size:17px;font-weight:700;color:#fff;line-height:1.3;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .artist{font-size:12px;color:#999;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -198,6 +204,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 <body>
 <div class="bg-wrap" aria-hidden="true"><img id="bg-art" alt=""></div>
 <div class="react-stage" id="react-stage" aria-hidden="true"></div>
+<audio id="rtc-audio" playsinline></audio>
 <div class="card" id="card">
   <div class="join-overlay" id="join-overlay">
     <div class="join-icon" id="join-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg></div>
@@ -218,7 +225,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
   <div class="yt-stage" id="yt-stage"><div id="yt-player"></div></div>
   <div class="body">
     <div class="conn-row">
-      <div class="conn connecting" id="conn">Connecting&hellip;</div>
+      <div class="conn-left"><div class="conn connecting" id="conn">Connecting&hellip;</div><span class="mode-pill" id="mode-pill"></span></div>
       <div class="host-tag" id="host-tag"></div>
     </div>
     <div class="song" id="song">Waiting for host&hellip;</div>
@@ -264,6 +271,247 @@ var pendingBufferSync=false,lastSeekAt=0,activeRate=1,embedFailed=false;
 var videoMode=false,userModeChoice=null,savedVol=100,isMuted=false;
 var authRequired=false,authed=true,wantsJoin=false,sessionPw='';
 var lastReactSent=0,lastQueueSig='',wsConnected=false,listenerCount=0,hostName='';
+var listenMode='youtube',lastAppliedState=null;
+var rtcAudio=document.getElementById('rtc-audio');
+var rtcParentPc=null,rtcParentId=null,rtcRemoteStream=null,rtcChildPcs={},rtcActive=false,rtcFallback=false,rtcFallbackReason='',rtcConnectTimer=null,rtcRetries=0;
+var RTC_ICE_CFG={iceServers:[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}]};
+var rateStep=0.05,requestedRate=1,rateCheckTimer=null;
+
+function preferStereoOpus(sdp){
+  if(!sdp||typeof sdp!=='string')return sdp;
+  var m=sdp.match(/a=rtpmap:(\d+)\s+opus\/48000\/2/i);
+  if(!m)return sdp;
+  var pt=m[1],re=new RegExp('(a=fmtp:'+pt+'\\s+[^\\r\\n]+)');
+  var params='stereo=1;sprop-stereo=1;maxaveragebitrate=128000;usedtx=0';
+  if(re.test(sdp)){
+    return sdp.replace(re,function(line){
+      var out=line;
+      if(out.indexOf('stereo=')<0)out+=';stereo=1';
+      if(out.indexOf('sprop-stereo=')<0)out+=';sprop-stereo=1';
+      if(out.indexOf('maxaveragebitrate=')<0)out+=';maxaveragebitrate=128000';
+      if(out.indexOf('usedtx=')<0)out+=';usedtx=0';
+      return out;
+    });
+  }
+  return sdp.replace(new RegExp('(a=rtpmap:'+pt+'\\s+opus\\/48000\\/2[^\\r\\n]*)'),'$1\r\na=fmtp:'+pt+' '+params);
+}
+
+function isUsingLiveAudio(){
+  return listenMode==='webrtc'&&!rtcFallback&&!videoMode&&typeof RTCPeerConnection!=='undefined';
+}
+
+function renderModePill(){
+  var mp=qs('#mode-pill');
+  if(!mp)return;
+  if(listenMode==='webrtc'){
+    if(rtcFallback){
+      mp.textContent='YT Fallback';
+      mp.className='mode-pill fallback';
+    } else if(rtcActive&&!videoMode){
+      mp.textContent='Live Audio';
+      mp.className='mode-pill live-audio';
+    } else if(!videoMode){
+      mp.textContent='P2P Audio';
+      mp.className='mode-pill live-audio';
+    } else {
+      mp.textContent='';
+      mp.className='mode-pill';
+    }
+  } else {
+    mp.textContent='';
+    mp.className='mode-pill';
+  }
+}
+
+function teardownRtc(sendLeave){
+  if(rtcConnectTimer){clearTimeout(rtcConnectTimer);rtcConnectTimer=null;}
+  if(rtcParentPc){try{rtcParentPc.close();}catch(_){}rtcParentPc=null;}
+  rtcParentId=null;
+  for(var cid in rtcChildPcs){
+    if(Object.prototype.hasOwnProperty.call(rtcChildPcs,cid)){
+      try{rtcChildPcs[cid].close();}catch(_){}
+    }
+  }
+  rtcChildPcs={};
+  rtcRemoteStream=null;
+  rtcActive=false;
+  if(rtcAudio){try{rtcAudio.pause();rtcAudio.srcObject=null;}catch(_){}}
+  if(sendLeave&&ws&&ws.readyState===1){try{ws.send(JSON.stringify({type:'RTC_LEAVE'}));}catch(_){}}
+  renderModePill();
+}
+
+function fallbackToYouTube(reason){
+  rtcFallback=true;
+  rtcFallbackReason=reason||'Direct audio unavailable \u2014 using YouTube Sync';
+  teardownRtc(true);
+  applyVolume();
+  renderModePill();
+  if(joined&&lastAppliedState){
+    applyState(lastAppliedState,true);
+  }
+  if(joined){
+    var ss=qs('#sync');
+    if(ss&&!embedFailed){ss.textContent=rtcFallbackReason;ss.className='sync-status paused';}
+  }
+}
+
+function startRtcJoin(){
+  if(!joined||!authed||!ws||ws.readyState!==1)return;
+  if(typeof RTCPeerConnection==='undefined'){
+    fallbackToYouTube('Browser lacks WebRTC \u2014 using YouTube Sync');
+    return;
+  }
+  rtcFallback=false;
+  rtcFallbackReason='';
+  teardownRtc(false);
+  if(player&&playerReady){try{player.pauseVideo();}catch(_){}}
+  if(rtcConnectTimer)clearTimeout(rtcConnectTimer);
+  rtcConnectTimer=setTimeout(function(){
+    rtcConnectTimer=null;
+    if(!rtcActive&&listenMode==='webrtc'&&!rtcFallback&&!videoMode){
+      fallbackToYouTube('Direct audio timed out (NAT/firewall) \u2014 switched to YouTube Sync');
+    }
+  },9000);
+  var ss=qs('#sync');
+  if(ss){ss.textContent='Connecting Live Audio stream\u2026';ss.className='sync-status paused';}
+  renderModePill();
+  try{ws.send(JSON.stringify({type:'RTC_JOIN'}));}catch(_){}
+}
+
+function flushPendingIce(pc){
+  if(!pc||!pc._pendingIce||!pc._pendingIce.length)return;
+  var list=pc._pendingIce.splice(0,pc._pendingIce.length);
+  for(var i=0;i<list.length;i++){
+    try{pc.addIceCandidate(new RTCIceCandidate(list[i])).catch(function(){});}catch(_){}
+  }
+}
+
+function addIceOrQueue(pc,cand){
+  if(!pc||!cand)return;
+  if(pc._remoteSet){
+    try{pc.addIceCandidate(new RTCIceCandidate(cand)).catch(function(){});}catch(_){}
+  } else {
+    if(!pc._pendingIce)pc._pendingIce=[];
+    if(pc._pendingIce.length<64)pc._pendingIce.push(cand);
+  }
+}
+
+function createRtcAnswerer(parentId){
+  if(rtcParentPc){try{rtcParentPc.close();}catch(_){}}
+  rtcParentId=parentId;
+  var pc=new RTCPeerConnection(RTC_ICE_CFG);
+  pc._remoteSet=false;
+  pc._pendingIce=[];
+  rtcParentPc=pc;
+  pc.onicecandidate=function(ev){
+    if(ev.candidate&&ws&&ws.readyState===1){
+      try{ws.send(JSON.stringify({type:'RTC_SIGNAL',to:parentId,signal:{candidate:ev.candidate.toJSON?ev.candidate.toJSON():{candidate:ev.candidate.candidate,sdpMid:ev.candidate.sdpMid,sdpMLineIndex:ev.candidate.sdpMLineIndex}}}));}catch(_){}
+    }
+  };
+  pc.ontrack=function(ev){
+    if(pc!==rtcParentPc)return;
+    var stream=(ev.streams&&ev.streams[0])?ev.streams[0]:new MediaStream([ev.track]);
+    rtcRemoteStream=stream;
+    rtcActive=true;
+    rtcRetries=0;
+    if(rtcConnectTimer){clearTimeout(rtcConnectTimer);rtcConnectTimer=null;}
+    if(player&&playerReady){try{player.pauseVideo();}catch(_){}}
+    if(rtcAudio){
+      rtcAudio.srcObject=stream;
+      applyVolume();
+      var pr=rtcAudio.play();
+      if(pr&&pr.catch){
+        pr.catch(function(){
+          var ss2=qs('#sync');
+          if(ss2){ss2.textContent='Click Resync to start Live Audio';ss2.className='sync-status paused';}
+        });
+      }
+    }
+    renderModePill();
+    var ss=qs('#sync');
+    if(ss){ss.textContent=syncStatusText();ss.className='sync-status '+(localPaused?'paused':'playing');}
+    if(ws&&ws.readyState===1){try{ws.send(JSON.stringify({type:'RTC_READY'}));}catch(_){}}
+  };
+  pc.oniceconnectionstatechange=function(){
+    if(pc!==rtcParentPc)return;
+    var st=pc.iceConnectionState;
+    if(st==='failed'||st==='closed'){
+      var wasParent=rtcParentId;
+      rtcActive=false;
+      if(rtcRetries<1&&wasParent&&wasParent!=='HOST'&&ws&&ws.readyState===1){
+        rtcRetries++;
+        try{ws.send(JSON.stringify({type:'RTC_FAILED',peerId:wasParent}));}catch(_){}
+      } else {
+        fallbackToYouTube('Direct audio blocked by network (NAT) \u2014 switched to YouTube Sync');
+      }
+    }
+  };
+  return pc;
+}
+
+function createRtcRelayOfferer(childId){
+  if(!rtcRemoteStream||!rtcActive)return;
+  if(rtcChildPcs[childId]){try{rtcChildPcs[childId].close();}catch(_){}}
+  var pc=new RTCPeerConnection(RTC_ICE_CFG);
+  pc._remoteSet=false;
+  pc._pendingIce=[];
+  rtcChildPcs[childId]=pc;
+  var tracks=rtcRemoteStream.getAudioTracks();
+  for(var i=0;i<tracks.length;i++){try{pc.addTrack(tracks[i],rtcRemoteStream);}catch(_){}}
+  pc.onicecandidate=function(ev){
+    if(ev.candidate&&ws&&ws.readyState===1){
+      try{ws.send(JSON.stringify({type:'RTC_SIGNAL',to:childId,signal:{candidate:ev.candidate.toJSON?ev.candidate.toJSON():{candidate:ev.candidate.candidate,sdpMid:ev.candidate.sdpMid,sdpMLineIndex:ev.candidate.sdpMLineIndex}}}));}catch(_){}
+    }
+  };
+  pc.oniceconnectionstatechange=function(){
+    if(pc.iceConnectionState==='failed'||pc.iceConnectionState==='closed'){
+      if(rtcChildPcs[childId]===pc){try{pc.close();}catch(_){}delete rtcChildPcs[childId];}
+    }
+  };
+  pc.createOffer({offerToReceiveAudio:false,offerToReceiveVideo:false}).then(function(offer){
+    offer.sdp=preferStereoOpus(offer.sdp);
+    return pc.setLocalDescription(offer).then(function(){return offer;});
+  }).then(function(offer){
+    if(ws&&ws.readyState===1){
+      ws.send(JSON.stringify({type:'RTC_SIGNAL',to:childId,signal:{sdp:{type:offer.type,sdp:offer.sdp}}}));
+    }
+  }).catch(function(){});
+}
+
+function handleRtcSignal(fromId,sig){
+  if(!sig)return;
+  if(fromId===rtcParentId&&rtcParentPc){
+    var ppc=rtcParentPc;
+    if(sig.sdp&&sig.sdp.type==='offer'){
+      ppc.setRemoteDescription(new RTCSessionDescription(sig.sdp)).then(function(){
+        ppc._remoteSet=true;
+        flushPendingIce(ppc);
+        return ppc.createAnswer();
+      }).then(function(ans){
+        ans.sdp=preferStereoOpus(ans.sdp);
+        return ppc.setLocalDescription(ans).then(function(){return ans;});
+      }).then(function(ans){
+        if(ws&&ws.readyState===1){
+          ws.send(JSON.stringify({type:'RTC_SIGNAL',to:fromId,signal:{sdp:{type:ans.type,sdp:ans.sdp}}}));
+        }
+      }).catch(function(){
+        fallbackToYouTube('WebRTC handshake failed \u2014 switched to YouTube Sync');
+      });
+    } else if(sig.candidate){
+      addIceOrQueue(ppc,sig.candidate);
+    }
+  } else if(rtcChildPcs[fromId]){
+    var cpc=rtcChildPcs[fromId];
+    if(sig.sdp&&sig.sdp.type==='answer'){
+      cpc.setRemoteDescription(new RTCSessionDescription(sig.sdp)).then(function(){
+        cpc._remoteSet=true;
+        flushPendingIce(cpc);
+      }).catch(function(){});
+    } else if(sig.candidate){
+      addIceOrQueue(cpc,sig.candidate);
+    }
+  }
+}
 
 function renderHostName(){
   var tag=qs('#host-tag');
@@ -345,8 +593,19 @@ function setVideoMode(on,fromUser){
   var card=qs('#card'),btn=qs('#mode-btn');
   if(card)card.className='card'+(videoMode?' video-mode':'');
   if(btn){
-    setBtnWithIcon(btn,videoMode?'music':'video',videoMode?'Audio Only':'Watch Video',14);
+    var lbl=videoMode?(listenMode==='webrtc'&&!rtcFallback?'Live Audio':'Audio Only'):'Watch Video';
+    setBtnWithIcon(btn,videoMode?'music':'video',lbl,14);
     btn.className='btn btn-ghost'+(videoMode?' active':'');
+  }
+  renderModePill();
+  if(fromUser&&joined&&listenMode==='webrtc'){
+    if(videoMode){
+      teardownRtc(true);
+      applyVolume();
+      if(lastAppliedState)applyState(lastAppliedState,true);
+    } else {
+      startRtcJoin();
+    }
   }
 }
 
@@ -361,9 +620,13 @@ function applyVolume(){
     var vk=(isMuted||savedVol===0)?'volMute':(savedVol<50?'volLow':'volHigh');
     setBtnWithIcon(vb,vk,'',16);
   }
+  if(rtcAudio){
+    rtcAudio.muted=(isMuted||savedVol===0);
+    rtcAudio.volume=Math.max(0,Math.min(1,savedVol/100));
+  }
   if(player&&playerReady){
     try{
-      if(isMuted||savedVol===0){player.mute();}
+      if(isMuted||savedVol===0||isUsingLiveAudio()){player.mute();}
       else{player.unMute();player.setVolume(savedVol);}
     }catch(_){}
   }
@@ -387,7 +650,21 @@ setBtnWithIcon(qs('#resync-btn'),'sync','Resync',13);
 
 function resyncNow(){
   var btn=qs('#resync-btn');
-  if(!joined||!playerReady||embedFailed||!currentVid)return;
+  if(!joined)return;
+  if(listenMode==='webrtc'&&!videoMode){
+    if(!rtcActive||rtcFallback){
+      startRtcJoin();
+    } else if(rtcAudio&&rtcAudio.paused){
+      var pr=rtcAudio.play();if(pr&&pr.catch)pr.catch(function(){});
+    }
+    if(btn){
+      btn.classList.add('ok');
+      setBtnWithIcon(btn,'sync','Live',13);
+      setTimeout(function(){btn.classList.remove('ok');setBtnWithIcon(btn,'sync','Resync',13);},1200);
+    }
+    return;
+  }
+  if(!playerReady||embedFailed||!currentVid)return;
   lastSeekAt=performance.now();
   setRateSafe(resolveTargetRate(hostRate));
   if(localPaused){
@@ -443,45 +720,70 @@ function getHostBehindLive(){
   return Math.max(0,hostBehindLive+dt*(1-hostRate));
 }
 
-function resolveTargetRate(desired){
-  if(!player||!player.getAvailablePlaybackRates)return desired;
-  var rates=player.getAvailablePlaybackRates()||[];
-  if(!rates.length)return desired;
-  var best=rates[0],bestDiff=Math.abs(rates[0]-desired);
-  for(var i=1;i<rates.length;i++){
-    var d=Math.abs(rates[i]-desired);
-    if(d<bestDiff){bestDiff=d;best=rates[i];}
-  }
-  return best;
+function clampRate(v){
+  return Math.max(0.25,Math.min(2.0,v));
 }
 
-function findGentleRate(baseRate,behind){
-  if(!player||!player.getAvailablePlaybackRates)return null;
-  var rates=player.getAvailablePlaybackRates()||[];
-  var best=null;
-  for(var i=0;i<rates.length;i++){
-    var r=rates[i];
-    if(behind&&r>baseRate+0.005&&r<=baseRate+0.12){if(best===null||r<best)best=r;}
-    if(!behind&&r<baseRate-0.005&&r>=baseRate-0.12){if(best===null||r>best)best=r;}
+function roundStep(v,step){
+  return Number((Math.round(v/step)*step).toFixed(2));
+}
+
+// YouTube embeds accept 0.05x increments (0.25..2.0) even when getAvailablePlaybackRates only lists 0.25 presets.
+function resolveTargetRate(desired){
+  var c=clampRate(Number(desired)||1);
+  return clampRate(roundStep(c,rateStep));
+}
+
+function computePllRate(desired,drift){
+  var step=rateStep;
+  var c=clampRate(Number(desired)||1);
+  var low=clampRate(Number((Math.floor((c+1e-9)/step)*step).toFixed(2)));
+  var high=clampRate(Number((Math.ceil((c-1e-9)/step)*step).toFixed(2)));
+  var nearest=Math.abs(c-low)<=Math.abs(c-high)?low:high;
+  var deadzone=step>=0.2?0.85:0.35;
+  if(drift>deadzone){
+    return low<nearest?low:clampRate(Number((nearest-step).toFixed(2)));
   }
-  return best;
+  if(drift<-deadzone){
+    return high>nearest?high:clampRate(Number((nearest+step).toFixed(2)));
+  }
+  return nearest;
 }
 
 function setRateSafe(r){
   if(!player||!playerReady||!player.setPlaybackRate)return;
-  if(Math.abs(activeRate-r)>0.001){
-    try{player.setPlaybackRate(r);activeRate=r;}catch(_){}
+  var clean=clampRate(Number(r)||1);
+  if(Math.abs(activeRate-clean)>0.001||Math.abs(requestedRate-clean)>0.001){
+    requestedRate=clean;
+    try{player.setPlaybackRate(clean);activeRate=clean;}catch(_){}
+    // Dynamically detect if an unusual embed rejects 0.05 steps and clamps to 0.25
+    if(rateStep<0.2&&Math.abs((clean*4)-Math.round(clean*4))>0.01){
+      if(rateCheckTimer)clearTimeout(rateCheckTimer);
+      rateCheckTimer=setTimeout(function(){
+        rateCheckTimer=null;
+        if(!player||!player.getPlaybackRate)return;
+        var actual=player.getPlaybackRate();
+        if(Math.abs(actual-clean)>0.03&&Math.abs((actual*4)-Math.round(actual*4))<0.01){
+          rateStep=0.25;
+          activeRate=actual;
+        }
+      },600);
+    }
   }
 }
 
 function syncStatusText(){
   if(localPaused)return 'Host paused';
   var rn=hostRate!==1?' ('+hostRate+'x)':'';
+  if(isUsingLiveAudio()){
+    return rtcActive?('Live Audio Stream'+rn):'Connecting Live Audio stream\u2026';
+  }
   if(localLive){
     var b=getHostBehindLive();
     if(b>=LIVE_EDGE_TOL_SEC)return 'Live DVR (-'+fmt(b)+' behind)'+rn;
     return 'LIVE'+rn;
   }
+  if(rtcFallback&&rtcFallbackReason)return rtcFallbackReason;
   return 'Listening along in sync'+rn;
 }
 
@@ -534,6 +836,18 @@ function renderLiveProgress(){
 function updateDebugReadout(){
   var dbg=qs('#dbg');
   var base='events: '+evtCount+' \u00b7 ';
+  if(isUsingLiveAudio()){
+    if(!joined){dbg.textContent=base+'Live Audio ready';dbg.className='dbg';return;}
+    if(rtcActive){
+      var rn=hostRate!==1?' \u00b7 '+hostRate+'x':'';
+      dbg.textContent=base+'Live Audio (P2P Opus)'+rn;
+      dbg.className='dbg drift-ok';
+    } else {
+      dbg.textContent=base+'connecting P2P audio\u2026';
+      dbg.className='dbg drift-warn';
+    }
+    return;
+  }
   if(!joined||!playerReady||embedFailed||!currentVid||localPaused){
     dbg.textContent=base+'drift: '+(localPaused&&currentVid?'paused':'\u2014');
     dbg.className='dbg';
@@ -546,7 +860,8 @@ function updateDebugReadout(){
     dbg.className='dbg drift-warn';
     return;
   }
-  var rateNote=activeRate!==1?' ('+activeRate+'x)':'';
+  var actualR=(player&&player.getPlaybackRate)?player.getPlaybackRate():activeRate;
+  var rateNote=(actualR!==1||hostRate!==1)?(' ('+actualR+'x'+(Math.abs(actualR-hostRate)>0.005?' PLL':'')+')'):'';
   if(localLive){
     var b=getHostBehindLive();
     if(!liveCalibrated||b<LIVE_EDGE_TOL_SEC){
@@ -566,10 +881,17 @@ function updateDebugReadout(){
   var absD=Math.abs(drift);
   var sign=drift>=0?'+':'-';
   dbg.textContent=base+'drift: '+sign+absD.toFixed(2)+'s'+rateNote;
-  dbg.className='dbg '+(absD<=0.6?'drift-ok':(absD<=2.2?'drift-warn':'drift-bad'));
+  dbg.className='dbg '+(absD<=0.6?'drift-ok':(absD<=1.8?'drift-warn':'drift-bad'));
 }
 
 function syncDriftNow(){
+  if(isUsingLiveAudio()){
+    if(player&&playerReady){
+      var pst=player.getPlayerState?player.getPlayerState():-1;
+      if(pst===YT.PlayerState.PLAYING){try{player.pauseVideo();}catch(_){}}
+    }
+    return;
+  }
   if(!joined||!playerReady||embedFailed||!currentVid)return;
   var st=player.getPlayerState?player.getPlayerState():-1;
   // Host-controlled: keep viewer playback state locked to host
@@ -607,32 +929,23 @@ function syncDriftNow(){
 
   var hostT=getHostTime();
   var playT=player.getCurrentTime?player.getCurrentTime():0;
-  var drift=playT-hostT; // negative = behind host
+  var drift=playT-hostT; // negative = behind host, positive = ahead
   var absD=Math.abs(drift);
 
-  // Within tolerance: match host playback speed
-  if(absD<0.3){
-    setRateSafe(baseRate);
-    return;
-  }
-
-  // Try subtle playback rate nudge relative to host's rate if YouTube exposes one
-  if(absD>=0.65&&absD<=3.0){
-    var gentle=findGentleRate(baseRate,drift<0);
-    if(gentle!==null){
-      setRateSafe(gentle);
-      return;
-    }
-  }
-
-  // Hard seek fallback when drift exceeds threshold (big host jumps >6s skip the 4s cooldown)
+  // Hard seek on big desyncs (scrub, buffer stall, or host speed > 2.0x)
+  var hardThresh=rateStep>=0.2?HARD_SEEK_SEC:1.6;
   var cooldown=absD>BIG_JUMP_SEC?BIG_JUMP_COOLDOWN_MS:SEEK_COOLDOWN_MS;
-  if(absD>HARD_SEEK_SEC&&(now-lastSeekAt)>cooldown){
+  if(absD>hardThresh&&(now-lastSeekAt)>cooldown){
     setRateSafe(baseRate);
     lastSeekAt=now;
     var target=Math.min(hostT+SEEK_LEAD_SEC*hostRate,localDur>0?localDur:hostT+SEEK_LEAD_SEC*hostRate);
     try{player.seekTo(target,true);}catch(_){}
+    return;
   }
+
+  // Smooth Phase-Locked Loop (PLL): nudge by +-0.05x to absorb drift or bracket non-0.05 speeds (e.g. 1.69x)
+  var pllRate=computePllRate(hostRate,drift);
+  setRateSafe(pllRate);
 }
 
 var ytTag=document.createElement('script');ytTag.src='https://www.youtube.com/iframe_api';document.head.appendChild(ytTag);
@@ -679,7 +992,11 @@ window.onYouTubeIframeAPIReady=function(){
           }
         }
       },
+      onPlaybackRateChange:function(e){
+        if(e&&typeof e.data==='number'&&e.data>0){activeRate=e.data;}
+      },
       onError:function(e){
+        if(isUsingLiveAudio())return;
         embedFailed=true;
         pendingBufferSync=false;
         var code=e&&e.data;
@@ -765,7 +1082,9 @@ function showPasswordLock(errMsg){
 }
 
 function clearPlaybackForLock(reason){
-  joined=false;pendingState=null;currentVid=null;localPaused=true;localLive=false;
+  teardownRtc(false);
+  rtcFallback=false;rtcFallbackReason='';
+  joined=false;pendingState=null;lastAppliedState=null;currentVid=null;localPaused=true;localLive=false;
   hostRate=1;hostBehindLive=0;hostDvrWindow=0;liveCalibrated=false;liveEdgeBase=null;
   pendingBufferSync=false;sessionPw='';
   setRateSafe(1);
@@ -807,25 +1126,32 @@ function joinStream(){
   }
   joined=true;
   qs('#join-overlay').classList.add('hidden');
-  if(userModeChoice===null)setVideoMode(localSource==='youtube',false);
+  if(userModeChoice===null)setVideoMode(listenMode!=='webrtc'&&localSource==='youtube',false);
   applyVolume();
-  qs('#sync').textContent=syncStatusText();
-  qs('#sync').className='sync-status '+(localPaused?'paused':'playing');
-  if(pendingState){applyState(pendingState);pendingState=null;}
+  if(isUsingLiveAudio()){
+    startRtcJoin();
+    if(pendingState){lastAppliedState=pendingState;updateUI(pendingState);pendingState=null;}
+  } else {
+    qs('#sync').textContent=syncStatusText();
+    qs('#sync').className='sync-status '+(localPaused?'paused':'playing');
+    if(pendingState){applyState(pendingState);pendingState=null;}
+  }
 }
 
-function updateUI(state){
+function updateUI(state,reuseClock){
   var title=state.title||'\u2014',artist=state.artist||'';
   localLive=!!state.isLive;
   localSource=state.source||'ytmusic';
   hostRate=Number(state.playbackRate)||1;
-  hostBehindLive=localLive?(Number(state.behindLive)||0):0;
   hostDvrWindow=localLive?(Number(state.dvrWindow)||0):0;
-  localCur=localLive?0:(Number(state.currentTime)||0);
   localDur=localLive?0:(Number(state.duration)||0);
   localPaused=!!state.paused;
-  localTs=performance.now();
-  if(userModeChoice===null&&joined)setVideoMode(localSource==='youtube',false);
+  if(!reuseClock){
+    hostBehindLive=localLive?(Number(state.behindLive)||0):0;
+    localCur=localLive?0:(Number(state.currentTime)||0);
+    localTs=performance.now();
+  }
+  if(userModeChoice===null&&joined)setVideoMode(listenMode!=='webrtc'&&localSource==='youtube',false);
   qs('#join-song').textContent=title;
   qs('#join-artist').textContent=artist;
   qs('#song').textContent=title;
@@ -845,8 +1171,48 @@ function updateUI(state){
   updateMediaSession(title,artist,state.artworkUrl,localPaused);
 }
 
-function applyState(state){
-  updateUI(state);
+function handleListenModeChange(newMode,skipReapply){
+  var clean=(newMode==='webrtc')?'webrtc':'youtube';
+  var changed=(clean!==listenMode);
+  listenMode=clean;
+  if(changed){
+    rtcFallback=false;
+    rtcFallbackReason='';
+  }
+  if(listenMode==='webrtc'){
+    if(changed){
+      if(userModeChoice===null)setVideoMode(false,false);
+      else setVideoMode(videoMode,false);
+    }
+    if(!skipReapply&&joined&&!videoMode&&!rtcFallback&&!rtcActive&&!rtcParentPc&&!rtcConnectTimer){
+      startRtcJoin();
+    }
+  } else if(changed){
+    teardownRtc(false);
+    applyVolume();
+    setVideoMode(userModeChoice===null?(localSource==='youtube'):videoMode,false);
+    if(!skipReapply&&joined&&lastAppliedState){
+      applyState(lastAppliedState,true);
+    }
+  }
+  renderModePill();
+}
+
+function applyState(state,reuseClock){
+  lastAppliedState=state;
+  if(typeof state.listenMode==='string'&&state.listenMode!==listenMode){
+    handleListenModeChange(state.listenMode,true);
+  }
+  updateUI(state,reuseClock);
+  if(isUsingLiveAudio()){
+    if(player&&playerReady){try{player.pauseVideo();}catch(_){}}
+    if(joined&&!rtcActive&&!rtcParentPc&&!rtcConnectTimer){
+      startRtcJoin();
+    }
+    var ss=qs('#sync');
+    if(ss){ss.textContent=syncStatusText();ss.className='sync-status '+(localPaused?'paused':'playing');}
+    return;
+  }
   if(!joined||!playerReady){pendingState=state;return;}
   var vid=state.videoId,paused=!!state.paused;
   if(!vid||!/^[A-Za-z0-9_-]{11}$/.test(vid))return;
@@ -904,7 +1270,7 @@ function renderProgressFrame(){
   }
 }
 // Keep drift sync running on setInterval so background/minimized tabs stay in sync (rAF pauses when hidden)
-setInterval(syncDriftNow,1500);
+setInterval(syncDriftNow,1200);
 (function tick(now){
   if(!document.hidden&&now-lastUiAt>=250){
     lastUiAt=now;
@@ -929,6 +1295,45 @@ function connect(){
     if(state.type==='HOST_INFO'&&typeof state.hostName==='string'){
       hostName=state.hostName;
       renderHostName();
+      return;
+    }
+    if(state.type==='LISTEN_MODE'&&typeof state.mode==='string'){
+      handleListenModeChange(state.mode);
+      return;
+    }
+    if(state.type==='RTC_ASSIGN'){
+      if(state.role==='answerer'&&state.peerId){
+        createRtcAnswerer(state.peerId);
+      } else if(state.role==='offerer'&&state.peerId){
+        createRtcRelayOfferer(state.peerId);
+      }
+      return;
+    }
+    if(state.type==='RTC_SIGNAL'&&state.from&&state.signal){
+      handleRtcSignal(state.from,state.signal);
+      return;
+    }
+    if(state.type==='RTC_PEER_LEFT'&&state.peerId){
+      if(rtcChildPcs[state.peerId]){try{rtcChildPcs[state.peerId].close();}catch(_){}delete rtcChildPcs[state.peerId];}
+      return;
+    }
+    if(state.type==='RTC_PARENT_LEFT'){
+      if(rtcParentPc){try{rtcParentPc.close();}catch(_){}rtcParentPc=null;}
+      rtcParentId=null;rtcActive=false;
+      if(rtcAudio){try{rtcAudio.pause();rtcAudio.srcObject=null;}catch(_){}}
+      if(joined&&isUsingLiveAudio()&&!rtcConnectTimer){
+        rtcConnectTimer=setTimeout(function(){
+          rtcConnectTimer=null;
+          if(!rtcActive&&listenMode==='webrtc'&&!rtcFallback&&!videoMode){
+            fallbackToYouTube('Live Audio parent disconnected \u2014 switched to YouTube Sync');
+          }
+        },8000);
+      }
+      renderModePill();
+      return;
+    }
+    if(state.type==='RTC_FALLBACK'){
+      fallbackToYouTube(state.reason||'Host live audio unavailable \u2014 switched to YouTube Sync');
       return;
     }
     if(state.type==='AUTH_REQUIRED'){
@@ -973,6 +1378,7 @@ function connect(){
     }
     evtCount++;updateDebugReadout();
     if(state.type==='CLEAR'){
+      teardownRtc(false);
       localPaused=true;
       localLive=false;
       hostRate=1;
@@ -997,7 +1403,7 @@ function connect(){
     if(state.type==='STATE')applyState(state);
   };
   ws.onerror=function(){};
-  ws.onclose=function(){wsConnected=false;connEl.textContent='Reconnecting\u2026';connEl.className='conn error';setTimeout(connect,2000);};
+  ws.onclose=function(){wsConnected=false;teardownRtc(false);connEl.textContent='Reconnecting\u2026';connEl.className='conn error';setTimeout(connect,2000);};
 }
 var joinBtn=qs('#join-btn'),modeBtn=qs('#mode-btn'),resyncBtn=qs('#resync-btn'),volBtn=qs('#vol-btn'),volSlider=qs('#vol-slider'),pwInput=qs('#pw-input');
 if(joinBtn)joinBtn.addEventListener('click',joinStream);
@@ -1047,6 +1453,7 @@ _LISTENER_CSP = (
     f"script-src 'sha256-{_LISTENER_SCRIPT_SHA256}' https://www.youtube.com https://s.ytimg.com; "
     "style-src 'unsafe-inline'; "
     "img-src https://*.ytimg.com https://*.googleusercontent.com https://*.ggpht.com https://*.gstatic.com data:; "
+    "media-src blob: mediastream:; "
     "frame-src https://www.youtube.com https://www.youtube-nocookie.com; "
     "connect-src 'self' ws: wss:; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -1247,12 +1654,15 @@ ALLOWED_REACTIONS = ("\u2764\ufe0f", "\U0001f525", "\U0001f3b5", "\U0001f44f", "
 REACT_MIN_INTERVAL_SEC = 0.8
 REACT_WINDOW_SEC = 10.0
 REACT_MAX_PER_WINDOW = 5
+RTC_MAX_DIRECT_PEERS = 4
+RTC_MAX_SIGNAL_BYTES = 12288
+_ALLOWED_LISTEN_MODES = ("youtube", "webrtc")
 
 
 class SyncServer:
     """WebSocket + HTTP server on a single port.
     HTTP GET /  -> serves the listener page.
-    WS  GET /ws -> real-time state push to all connected clients.
+    WS  GET /ws -> real-time state push + optional WebRTC P2P tree signaling.
     """
 
     def __init__(self, port: int = 28452):
@@ -1267,7 +1677,15 @@ class SyncServer:
         self._loop: asyncio.AbstractEventLoop | None = None
         self.on_listeners_changed = None
         self.on_reaction = None
+        self.on_host_rtc_msg = None
         self.host_name: str = ""
+        self.listen_mode: str = "youtube"
+        self._ws_to_peer: dict = {}
+        self._peer_to_ws: dict = {}
+        self._rtc_parent: dict[str, str] = {}
+        self._rtc_children: dict[str, set[str]] = {"HOST": set()}
+        self._rtc_ready: list[str] = []
+        self._rtc_waiting: list[str] = []
         self._notify_timer: threading.Timer | None = None
 
     def set_host_name(self, name: str):
@@ -1278,6 +1696,184 @@ class SyncServer:
         if self._loop and not self._loop.is_closed():
             payload = json.dumps({"type": "HOST_INFO", "hostName": self.host_name}, ensure_ascii=False)
             asyncio.run_coroutine_threadsafe(self._broadcast_async(payload), self._loop)
+
+    def set_listen_mode(self, mode: str):
+        clean = str(mode or "youtube").lower()
+        if clean not in _ALLOWED_LISTEN_MODES:
+            clean = "youtube"
+        with self._clients_lock:
+            if clean == self.listen_mode:
+                return
+            self.listen_mode = clean
+            self._rtc_parent.clear()
+            self._rtc_children = {"HOST": set()}
+            self._rtc_ready.clear()
+            self._rtc_waiting.clear()
+        log.info(f"Listen Along mode set to: {clean}")
+        self._emit_host_rtc({"type": "RTC_RESET", "mode": clean})
+        if self._loop and not self._loop.is_closed():
+            payload = json.dumps({"type": "LISTEN_MODE", "mode": clean}, ensure_ascii=False)
+            asyncio.run_coroutine_threadsafe(self._broadcast_async(payload), self._loop)
+
+    def reset_rtc(self):
+        with self._clients_lock:
+            self._rtc_parent.clear()
+            self._rtc_children = {"HOST": set()}
+            self._rtc_ready.clear()
+            self._rtc_waiting.clear()
+        self._emit_host_rtc({"type": "RTC_RESET", "mode": "youtube"})
+
+    def _emit_host_rtc(self, msg: dict):
+        cb = self.on_host_rtc_msg
+        if cb:
+            try:
+                cb(msg)
+            except Exception as e:
+                log.debug(f"Host RTC callback failed: {e}")
+
+    def _send_to_peer(self, peer_id: str, msg: dict):
+        if peer_id == "HOST":
+            self._emit_host_rtc(msg)
+            return
+        with self._clients_lock:
+            ws = self._peer_to_ws.get(peer_id)
+        if ws is not None and self._loop and not self._loop.is_closed():
+            data = json.dumps(msg, ensure_ascii=False)
+            asyncio.run_coroutine_threadsafe(self._send_many_async([ws], [data]), self._loop)
+
+    def _is_rtc_descendant_locked(self, candidate: str, ancestor: str) -> bool:
+        cur = candidate
+        seen = set()
+        while cur and cur != "HOST" and cur not in seen:
+            if cur == ancestor:
+                return True
+            seen.add(cur)
+            cur = self._rtc_parent.get(cur)
+        return False
+
+    def _pick_rtc_parent_locked(self, peer_id: str, exclude: set[str] | None = None) -> str | None:
+        excl = exclude or set()
+        if "HOST" not in excl and len(self._rtc_children.get("HOST", set())) < RTC_MAX_DIRECT_PEERS:
+            return "HOST"
+        for cand in list(self._rtc_ready):
+            if cand == peer_id or cand in excl or cand not in self._peer_to_ws:
+                continue
+            if self._is_rtc_descendant_locked(cand, peer_id):
+                continue
+            if len(self._rtc_children.get(cand, set())) < RTC_MAX_DIRECT_PEERS:
+                return cand
+        return None
+
+    def _assign_rtc_peer(self, peer_id: str, exclude: set[str] | None = None):
+        notify = []
+        with self._clients_lock:
+            if self.listen_mode != "webrtc" or peer_id not in self._peer_to_ws:
+                return
+            old_parent = self._rtc_parent.pop(peer_id, None)
+            if old_parent is not None:
+                self._rtc_children.get(old_parent, set()).discard(peer_id)
+                notify.append((old_parent, {"type": "RTC_PEER_LEFT", "peerId": peer_id}))
+            if peer_id in self._rtc_waiting:
+                self._rtc_waiting.remove(peer_id)
+            parent = self._pick_rtc_parent_locked(peer_id, exclude=exclude)
+            if parent is None:
+                self._rtc_waiting.append(peer_id)
+            else:
+                self._rtc_parent[peer_id] = parent
+                self._rtc_children.setdefault(parent, set()).add(peer_id)
+                # Notify answerer first so its RTCPeerConnection is ready before offerer sends SDP/ICE
+                notify.append((peer_id, {"type": "RTC_ASSIGN", "role": "answerer", "peerId": parent}))
+                notify.append((parent, {"type": "RTC_ASSIGN", "role": "offerer", "peerId": peer_id}))
+        for target, msg in notify:
+            self._send_to_peer(target, msg)
+
+    def _drain_rtc_waiting(self):
+        with self._clients_lock:
+            waiting = list(self._rtc_waiting)
+        for pid in waiting:
+            self._assign_rtc_peer(pid)
+
+    def _detach_rtc_peer(self, peer_id: str, rebalance_children: bool = True):
+        notify = []
+        orphans = []
+        with self._clients_lock:
+            if peer_id in self._rtc_waiting:
+                self._rtc_waiting.remove(peer_id)
+            if peer_id in self._rtc_ready:
+                self._rtc_ready.remove(peer_id)
+            parent = self._rtc_parent.pop(peer_id, None)
+            if parent is not None:
+                self._rtc_children.get(parent, set()).discard(peer_id)
+                notify.append((parent, {"type": "RTC_PEER_LEFT", "peerId": peer_id}))
+            children = list(self._rtc_children.pop(peer_id, set()))
+            for child in children:
+                if self._rtc_parent.get(child) == peer_id:
+                    self._rtc_parent.pop(child, None)
+                if child in self._rtc_ready:
+                    self._rtc_ready.remove(child)
+                notify.append((child, {"type": "RTC_PARENT_LEFT"}))
+                if rebalance_children and self.listen_mode == "webrtc" and child in self._peer_to_ws:
+                    orphans.append(child)
+        for target, msg in notify:
+            self._send_to_peer(target, msg)
+        for child in orphans:
+            self._assign_rtc_peer(child)
+        if parent is not None:
+            self._drain_rtc_waiting()
+
+    def _sanitize_rtc_signal(self, raw_sig) -> dict | None:
+        if not isinstance(raw_sig, dict):
+            return None
+        out = {}
+        if "sdp" in raw_sig and isinstance(raw_sig.get("sdp"), dict):
+            s = raw_sig["sdp"]
+            stype = str(s.get("type") or "")
+            sbody = str(s.get("sdp") or "")
+            if stype not in ("offer", "answer") or not sbody or len(sbody) > RTC_MAX_SIGNAL_BYTES:
+                return None
+            out["sdp"] = {"type": stype, "sdp": sbody}
+        elif "candidate" in raw_sig and isinstance(raw_sig.get("candidate"), dict):
+            c = raw_sig["candidate"]
+            cand = str(c.get("candidate") or "")
+            if len(cand) > 1024:
+                return None
+            out["candidate"] = {
+                "candidate": cand,
+                "sdpMid": str(c.get("sdpMid") or "")[:64] if c.get("sdpMid") is not None else None,
+                "sdpMLineIndex": int(c.get("sdpMLineIndex")) if isinstance(c.get("sdpMLineIndex"), int) else None,
+            }
+        else:
+            return None
+        return out
+
+    def _relay_rtc_signal(self, sender_id: str, target_id: str, raw_sig):
+        if not isinstance(target_id, str) or not target_id or sender_id == target_id:
+            return
+        sig = self._sanitize_rtc_signal(raw_sig)
+        if sig is None:
+            return
+        with self._clients_lock:
+            if self.listen_mode != "webrtc":
+                return
+            is_edge = (
+                self._rtc_parent.get(sender_id) == target_id
+                or self._rtc_parent.get(target_id) == sender_id
+            )
+            if not is_edge:
+                return
+        self._send_to_peer(target_id, {"type": "RTC_SIGNAL", "from": sender_id, "signal": sig})
+
+    def handle_host_rtc_msg(self, msg: dict):
+        """Handle WebRTC signaling messages sent from the host browser tab."""
+        mtype = msg.get("type")
+        if mtype == "RTC_SIGNAL":
+            self._relay_rtc_signal("HOST", str(msg.get("to") or ""), msg.get("signal"))
+        elif mtype == "RTC_HOST_UNAVAILABLE":
+            reason = _clean_text(msg.get("reason") or "Host browser could not capture tab audio.", 160)
+            log.warning(f"Host WebRTC audio capture unavailable: {reason}")
+            if self._loop and not self._loop.is_closed():
+                payload = json.dumps({"type": "RTC_FALLBACK", "reason": reason}, ensure_ascii=False)
+                asyncio.run_coroutine_threadsafe(self._broadcast_async(payload), self._loop)
 
     @property
     def listener_count(self) -> int:
@@ -1310,6 +1906,11 @@ class SyncServer:
 
         if new_hash is not None:
             log.info(f"Room password {'changed' if old_hash else 'enabled'} (revoked {len(revoked)} listener(s))")
+            with self._clients_lock:
+                revoked_pids = [self._ws_to_peer.get(ws) for ws in revoked if ws in self._ws_to_peer]
+            for pid in revoked_pids:
+                if pid:
+                    self._detach_rtc_peer(pid, rebalance_children=False)
             if revoked and self._loop and not self._loop.is_closed():
                 payload = json.dumps({"type": "AUTH_REVOKED", "reason": AUTH_REVOKED_REASON}, ensure_ascii=False)
                 asyncio.run_coroutine_threadsafe(self._send_many_async(revoked, [payload]), self._loop)
@@ -1419,6 +2020,7 @@ class SyncServer:
         snap = dict(st)
         snap["listeners"] = self.listener_count
         snap["hostName"] = self.host_name
+        snap["listenMode"] = self.listen_mode
         if snap.get("isLive"):
             snap["currentTime"] = 0
             snap["duration"] = 0
@@ -1464,12 +2066,15 @@ class SyncServer:
 
     async def _ws_handler(self, websocket):
         peer = str(websocket.remote_address)
+        peer_id = secrets.token_hex(6)
         needs_auth = False
         with self._clients_lock:
             if (len(self._clients) + len(self._pending_clients)) >= MAX_WS_CLIENTS:
                 log.warning(f"WS client limit reached ({MAX_WS_CLIENTS}), rejecting {peer}")
                 await websocket.close(code=1013, reason="Server busy")
                 return
+            self._ws_to_peer[websocket] = peer_id
+            self._peer_to_ws[peer_id] = websocket
             if self._password_hash is not None:
                 self._pending_clients.add(websocket)
                 needs_auth = True
@@ -1485,6 +2090,7 @@ class SyncServer:
             if needs_auth:
                 await websocket.send(json.dumps({"type": "AUTH_REQUIRED"}, ensure_ascii=False))
             else:
+                await websocket.send(json.dumps({"type": "LISTEN_MODE", "mode": self.listen_mode}, ensure_ascii=False))
                 snap = self._live_snapshot()
                 if snap:
                     await websocket.send(json.dumps(snap, ensure_ascii=False))
@@ -1524,6 +2130,28 @@ class SyncServer:
                         except Exception:
                             pass
                     continue
+                if mtype in ("RTC_JOIN", "RTC_LEAVE", "RTC_READY", "RTC_SIGNAL", "RTC_FAILED"):
+                    with self._clients_lock:
+                        is_authed = websocket in self._clients
+                    if not is_authed:
+                        continue
+                    if mtype == "RTC_JOIN":
+                        self._assign_rtc_peer(peer_id)
+                    elif mtype == "RTC_LEAVE":
+                        self._detach_rtc_peer(peer_id, rebalance_children=True)
+                    elif mtype == "RTC_READY":
+                        with self._clients_lock:
+                            if self.listen_mode == "webrtc" and peer_id in self._rtc_parent and peer_id not in self._rtc_ready:
+                                self._rtc_ready.append(peer_id)
+                        self._drain_rtc_waiting()
+                    elif mtype == "RTC_SIGNAL":
+                        self._relay_rtc_signal(peer_id, str(msg.get("to") or ""), msg.get("signal"))
+                    elif mtype == "RTC_FAILED":
+                        failed_parent = str(msg.get("peerId") or "")
+                        self._detach_rtc_peer(peer_id, rebalance_children=True)
+                        if failed_parent and failed_parent != "HOST":
+                            self._assign_rtc_peer(peer_id, exclude={failed_parent})
+                    continue
                 if mtype != "AUTH":
                     continue
                 with self._clients_lock:
@@ -1535,6 +2163,7 @@ class SyncServer:
                 if ok:
                     log.info(f"WS client authenticated: {peer}")
                     await websocket.send(json.dumps({"type": "AUTH_OK"}, ensure_ascii=False))
+                    await websocket.send(json.dumps({"type": "LISTEN_MODE", "mode": self.listen_mode}, ensure_ascii=False))
                     snap = self._live_snapshot()
                     if snap:
                         await websocket.send(json.dumps(snap, ensure_ascii=False))
@@ -1547,8 +2176,11 @@ class SyncServer:
         except Exception:
             pass
         finally:
+            self._detach_rtc_peer(peer_id, rebalance_children=True)
             was_authed = False
             with self._clients_lock:
+                self._ws_to_peer.pop(websocket, None)
+                self._peer_to_ws.pop(peer_id, None)
                 if websocket in self._clients:
                     self._clients.discard(websocket)
                     was_authed = True
@@ -1699,8 +2331,8 @@ class SyncServer:
                 "127.0.0.1",
                 port,
                 process_request=self._process_request,
-                max_size=4096,
-                max_queue=16,
+                max_size=16384,
+                max_queue=32,
                 ping_interval=30,
                 ping_timeout=20,
             ):
@@ -2068,12 +2700,14 @@ _rpc_settings: dict = {
     "showSessionTimer": True,
     "showPaused": False,
     "showLyricsButton": False,
+    "showPlaybackRate": True,
     "statusDisplayType": "details",
     "cleanTitles": False,
     "ytmApp": "ytmusic",
     "youtubeUseApp": True,
     "youtubeActivityType": "watching",
 }
+_listen_mode: str = "youtube"
 
 
 def _format_listened(sec: float) -> str:
@@ -2428,6 +3062,7 @@ class DiscordRPC:
                     "songUrl":      clean_url,
                     "upNext":       up_next,
                     "hostName":     _sync_server.host_name,
+                    "listenMode":   _sync_server.listen_mode,
                 })
 
             # Auto-hide Discord card while paused unless user opted into Show When Paused
@@ -2465,8 +3100,9 @@ class DiscordRPC:
                         # Livestreams have no end time; show elapsed time since tuning in
                         start = int(self._live_started_at or now)
                     elif dur > 0:
-                        start = int(now - cur_float)
-                        end   = int(now - cur_float + dur)
+                        # Scale wall-clock timestamps by 1/rate so Discord's 1x bar finishes on time
+                        start = int(now - cur_float / rate)
+                        end   = int(now + max(0.0, dur - cur_float) / rate)
 
                 display_title = _clean_track_title(title) if _rpc_settings.get("cleanTitles", False) else title
                 large_image   = artwork if artwork else (None if use_yt_app else "ytmusic_logo")
@@ -2495,7 +3131,7 @@ class DiscordRPC:
                     state_parts.append(artist if status_disp == StatusDisplayType.STATE else f"by {artist}")
                 else:
                     state_parts.append(default_app)
-                if abs(rate - 1.0) >= 0.01:
+                if abs(rate - 1.0) >= 0.01 and _rpc_settings.get("showPlaybackRate", True):
                     state_parts.append(f"{rate:g}x")
                 if _rpc_settings.get("showSessionTimer", True):
                     state_parts.append(listened_str)
@@ -2594,6 +3230,12 @@ _ALLOWED_UDP_MSG_TYPES = {
     "SET_RPC_SETTINGS",
     "SET_TUNNEL_CONFIG",
     "SET_HOST_NAME",
+    "SET_LISTEN_MODE",
+    "RTC_SIGNAL",
+    "RTC_HOST_UNAVAILABLE",
+    "RTC_ASSIGN",
+    "RTC_PEER_LEFT",
+    "RTC_RESET",
     "GET_STATUS",
     "REACTION",
 }
@@ -2641,10 +3283,11 @@ def _parse_verified_udp_packet(raw_bytes: bytes, addr, expected_token: str) -> d
 
 def main():
     global _sync_server, _tunnel_url, _tunnel_status, _tunnel_error, _listen_along_enabled, _tunnel_starting
-    global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token, _host_name
+    global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token, _host_name, _listen_mode
     _listen_along_enabled = False
     _tunnel_status = "off"
     _tunnel_error = None
+    _listen_mode = "youtube"
 
     if not CLIENT_ID or CLIENT_ID == "YOUR_DISCORD_APPLICATION_ID_HERE":
         msg = (
@@ -2663,6 +3306,7 @@ def main():
     promote_lock = threading.Lock()
     slave_cb_ports: dict[int, float] = {}
     slave_cb_lock = threading.Lock()
+    active_rtc_slave_port: int | None = None
     slave_cb_sock = None
     slave_cb_port = 0
     slave_was_playing = False
@@ -2671,6 +3315,7 @@ def main():
         "password": None,
         "tunnel_config": None,
         "host_name": None,
+        "listen_mode": None,
         "listen_along": None,
         "last_update": None,
     }
@@ -2686,6 +3331,7 @@ def main():
             "tunnelUrl": _tunnel_url if _listen_along_enabled else None,
             "tunnelError": _tunnel_error if _listen_along_enabled else None,
             "listenerCount": _sync_server.listener_count if (_sync_server and _listen_along_enabled) else 0,
+            "listenMode": _listen_mode,
         }
 
     def push_status():
@@ -2695,6 +3341,19 @@ def main():
             send_message(build_status_payload("STATUS"))
         except Exception:
             pass
+
+    def _relay_udp_to_slave_port(port_num: int, msg_obj: dict) -> bool:
+        if not port_num or not ipc_token:
+            return False
+        payload = json.dumps({"token": ipc_token, "msg": msg_obj}, ensure_ascii=False).encode("utf-8")
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.sendto(payload, ("127.0.0.1", port_num))
+            return True
+        except Exception:
+            return False
+        finally:
+            s.close()
 
     def _relay_reaction_to_slaves(emoji: str):
         now_m = time.monotonic()
@@ -2717,7 +3376,7 @@ def main():
             s.close()
 
     def _start_master_services(bound_sock: socket.socket, replay_cache: bool = False):
-        nonlocal is_master, udp_sock, rpc, ipc_token, slave_cb_sock, slave_cb_port
+        nonlocal is_master, udp_sock, rpc, ipc_token, slave_cb_sock, slave_cb_port, active_rtc_slave_port
         global _sync_server
         udp_sock = bound_sock
         is_master = True
@@ -2734,6 +3393,7 @@ def main():
         _sync_server = SyncServer(SYNC_PORT)
         if _host_name:
             _sync_server.host_name = _host_name
+        _sync_server.listen_mode = _listen_mode
         _sync_server.start()
         rpc = DiscordRPC(CLIENT_ID)
         rpc.on_status_change = push_status
@@ -2752,7 +3412,30 @@ def main():
             _relay_reaction_to_slaves(emoji)
         _sync_server.on_reaction = _on_reaction
 
+        def _on_host_rtc_msg(rtc_msg: dict):
+            with slave_cb_lock:
+                target_slave = active_rtc_slave_port if (active_rtc_slave_port in slave_cb_ports) else None
+            if rtc_msg.get("type") == "RTC_RESET":
+                try:
+                    send_message(rtc_msg)
+                except Exception:
+                    pass
+                with slave_cb_lock:
+                    ports = list(slave_cb_ports.keys())
+                for p in ports:
+                    _relay_udp_to_slave_port(p, rtc_msg)
+                return
+            if target_slave is not None:
+                _relay_udp_to_slave_port(target_slave, rtc_msg)
+            else:
+                try:
+                    send_message(rtc_msg)
+                except Exception:
+                    pass
+        _sync_server.on_host_rtc_msg = _on_host_rtc_msg
+
         def udp_listener():
+            nonlocal active_rtc_slave_port
             while not stop_event.is_set():
                 try:
                     data, addr = udp_sock.recvfrom(65535)
@@ -2764,6 +3447,10 @@ def main():
                     if isinstance(rport, int) and 1024 <= rport <= 65535:
                         with slave_cb_lock:
                             slave_cb_ports[rport] = time.monotonic()
+                            if msg.get("type") == "UPDATE" and not bool((msg.get("data") or {}).get("paused", False)):
+                                active_rtc_slave_port = rport
+                            elif msg.get("type") == "CLEAR" and active_rtc_slave_port == rport:
+                                active_rtc_slave_port = None
                     if msg.get("type") == "GET_STATUS":
                         reply = json.dumps(build_status_payload("STATUS"), ensure_ascii=False).encode("utf-8")
                         try:
@@ -2771,7 +3458,7 @@ def main():
                         except Exception:
                             pass
                         continue
-                    handle_msg(msg)
+                    handle_msg(msg, from_udp=True)
                 except OSError:
                     if stop_event.is_set():
                         break
@@ -2802,6 +3489,8 @@ def main():
                 handle_msg(slave_cache["password"])
             if slave_cache["host_name"] is not None:
                 handle_msg(slave_cache["host_name"])
+            if slave_cache["listen_mode"] is not None:
+                handle_msg(slave_cache["listen_mode"])
             if slave_cache["tunnel_config"] is not None:
                 handle_msg(slave_cache["tunnel_config"])
             if slave_cache["listen_along"] is True:
@@ -2843,13 +3532,18 @@ def main():
         def _cb_loop():
             while not is_master and not stop_event.is_set():
                 try:
-                    data, addr = s.recvfrom(8192)
+                    data, addr = s.recvfrom(32768)
                     tok = _read_ipc_token()
                     msg = _parse_verified_udp_packet(data, addr, tok)
-                    if msg and msg.get("type") == "REACTION":
+                    if not msg:
+                        continue
+                    mt = msg.get("type")
+                    if mt == "REACTION":
                         emoji = msg.get("emoji")
                         if emoji in ALLOWED_REACTIONS:
                             send_message({"type": "REACTION", "emoji": emoji})
+                    elif mt in ("RTC_ASSIGN", "RTC_SIGNAL", "RTC_PEER_LEFT", "RTC_RESET"):
+                        send_message(msg)
                 except OSError:
                     break
                 except Exception:
@@ -2892,7 +3586,6 @@ def main():
             _tunnel_error = None
         push_status()
         try:
-            time.sleep(0.5)
             if not _listen_along_enabled or _sync_server is None:
                 _tunnel_status = "off"
                 return
@@ -2901,7 +3594,13 @@ def main():
                 log.info("Starting custom Cloudflare tunnel...")
                 url = start_custom_cloudflare_tunnel(_custom_tunnel_token, _custom_tunnel_url)
             else:
-                existing = load_saved_tunnel_url()
+                # Only probe saved tunnel_url.txt if a live cloudflared process is still running;
+                # on fresh startup there is no live quick tunnel so probing wastes 1-6s on a dead URL.
+                existing = (
+                    load_saved_tunnel_url()
+                    if (_cf_process is not None and _cf_process.poll() is None)
+                    else None
+                )
                 if not _listen_along_enabled:
                     _tunnel_status = "off"
                     return
@@ -2934,12 +3633,17 @@ def main():
             with _tunnel_lock:
                 _tunnel_starting = False
 
-    def handle_msg(msg):
+    def handle_msg(msg, from_udp: bool = False):
+        nonlocal active_rtc_slave_port
         global _listen_along_enabled, _tunnel_url
-        global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token, _host_name
+        global _custom_tunnel_enabled, _custom_tunnel_url, _custom_tunnel_token, _host_name, _listen_mode
         mtype = msg.get("type")
-        log.info(f"Handling msg type={mtype}")
+        if mtype != "RTC_SIGNAL":
+            log.info(f"Handling msg type={mtype}")
         if mtype == "UPDATE":
+            if not from_udp and not bool((msg.get("data") or {}).get("paused", False)):
+                with slave_cb_lock:
+                    active_rtc_slave_port = None
             if rpc:
                 rpc.update(msg.get("data", {}))
         elif mtype == "CLEAR":
@@ -2956,6 +3660,7 @@ def main():
             stop_cloudflare_tunnel()
             push_status()
             if _sync_server is not None:
+                _sync_server.reset_rtc()
                 _sync_server.broadcast({"type": "CLEAR"})
             if rpc:
                 rpc.update()
@@ -2970,9 +3675,22 @@ def main():
             _host_name = _clean_host_name(msg.get("hostName"))
             if _sync_server is not None:
                 _sync_server.set_host_name(_host_name)
+        elif mtype == "SET_LISTEN_MODE":
+            new_mode = str(msg.get("mode") or "youtube").lower()
+            if new_mode not in _ALLOWED_LISTEN_MODES:
+                new_mode = "youtube"
+            changed = (new_mode != _listen_mode)
+            _listen_mode = new_mode
+            if _sync_server is not None:
+                _sync_server.set_listen_mode(_listen_mode)
+            if changed:
+                push_status()
+        elif mtype in ("RTC_SIGNAL", "RTC_HOST_UNAVAILABLE"):
+            if _sync_server is not None:
+                _sync_server.handle_host_rtc_msg(msg)
         elif mtype == "SET_RPC_SETTINGS":
             changed = False
-            for k in ("showSessionTimer", "showPaused", "showLyricsButton", "cleanTitles", "youtubeUseApp"):
+            for k in ("showSessionTimer", "showPaused", "showLyricsButton", "showPlaybackRate", "cleanTitles", "youtubeUseApp"):
                 if k in msg:
                     v = bool(msg.get(k))
                     if _rpc_settings.get(k) != v:
@@ -3087,17 +3805,18 @@ def main():
                         break
         threading.Thread(target=_slave_failover_monitor, daemon=True, name="Slave-Failover").start()
 
-    ready_payload = {"type": "READY", "version": "1.5.0", "tunnelUrl": None, "master": is_master}
+    ready_payload = {"type": "READY", "version": "1.5.1", "tunnelUrl": None, "master": is_master}
     if is_master:
         ready_payload.update({
             "discordConnected": None,  # _discord_ipc_loop checks immediately and pushes STATUS
             "tunnelStatus": "off",
             "tunnelError": None,
             "listenerCount": 0,
+            "listenMode": _listen_mode,
         })
     else:
         st, _ = query_master_status("READY")
-        for k in ("discordConnected", "tunnelStatus", "tunnelUrl", "tunnelError", "listenerCount"):
+        for k in ("discordConnected", "tunnelStatus", "tunnelUrl", "tunnelError", "listenerCount", "listenMode"):
             if k in st:
                 ready_payload[k] = st[k]
     send_message(ready_payload)
@@ -3142,6 +3861,8 @@ def main():
                     slave_cache["tunnel_config"] = dict(msg)
                 elif mtype == "SET_HOST_NAME":
                     slave_cache["host_name"] = dict(msg)
+                elif mtype == "SET_LISTEN_MODE":
+                    slave_cache["listen_mode"] = dict(msg)
                 elif mtype == "TUNNEL_ON":
                     slave_cache["listen_along"] = True
                 elif mtype == "TUNNEL_OFF":
