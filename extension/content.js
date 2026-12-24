@@ -345,7 +345,7 @@
     if (sig) {
       lastSent = state;
       if (vidChanged && rtcHostPcs.size > 0) {
-        scheduleHostAudioRefresh(true);
+        markHostTrackNeedsSwap();
       }
       try {
         _br.runtime.sendMessage({ type: "UPDATE", data: state }, () => {
@@ -376,7 +376,7 @@
           if (video === getPrimaryVideo() && rtcHostPcs.size > 0) {
             const curSrc = video.currentSrc || video.src || "";
             if (curSrc && curSrc !== rtcCapturedSrc) {
-              scheduleHostAudioRefresh(true);
+              markHostTrackNeedsSwap();
             }
           }
         });
@@ -384,13 +384,28 @@
           if (video !== getPrimaryVideo() || rtcHostPcs.size === 0) return;
           const curSrc = video.currentSrc || video.src || "";
           const srcChanged = Boolean(curSrc && curSrc !== rtcCapturedSrc);
-          scheduleHostAudioRefresh(srcChanged);
+          if (srcChanged) {
+            markHostTrackNeedsSwap();
+          } else if (rtcNeedsTrackSwap && !video.paused && video.readyState >= 3) {
+            scheduleHostAudioRefresh(true);
+          }
         };
         video.addEventListener("loadeddata", onMediaReady);
         video.addEventListener("canplay",    onMediaReady);
         video.addEventListener("playing",    onMediaReady);
         video.addEventListener("timeupdate", () => {
           if (video !== getPrimaryVideo()) return;
+          if (rtcHostPcs.size > 0) {
+            const curSrc = video.currentSrc || video.src || "";
+            if (curSrc && curSrc !== rtcCapturedSrc) {
+              markHostTrackNeedsSwap();
+            }
+            // Wait until the new MSE song is genuinely playing past 0.2s before finalizing Chrome recapture
+            if (rtcNeedsTrackSwap && !video.paused && video.readyState >= 3 && (video.currentTime || 0) >= 0.2) {
+              rtcNeedsTrackSwap = false;
+              scheduleHostAudioRefresh(true);
+            }
+          }
           if (!video.paused && lastSent && lastSent.type === "STATE" && !lastSent.isLive) {
             if (Math.abs((video.currentTime || 0) - expectedTime(lastSent)) > 3.0) {
               sendUpdate(true);
@@ -399,6 +414,9 @@
         });
         video.addEventListener("emptied", () => {
           if (video !== getPrimaryVideo()) return;
+          if (rtcHostPcs.size > 0) {
+            rtcNeedsTrackSwap = true;
+          }
           if (_clearTimer) clearTimeout(_clearTimer);
           _clearTimer = setTimeout(() => {
             _clearTimer = null;
@@ -428,7 +446,7 @@
   window.addEventListener("yt-navigate-finish", () => {
     hookVideo();
     if (rtcHostPcs.size > 0) {
-      scheduleHostAudioRefresh(true);
+      markHostTrackNeedsSwap();
     }
     setTimeout(() => sendUpdate(true), 400);
   });
@@ -443,6 +461,8 @@
   let rtcCapturedSrc = "";
   let rtcCapturedStream = null;
   let rtcRefreshTimers = [];
+  let rtcRefreshPendingForce = false;
+  let rtcNeedsTrackSwap = false;
 
   function enableHiFiOpus(sdp, bitrateBps) {
     if (!sdp || typeof sdp !== "string") return sdp;
@@ -494,22 +514,36 @@
   function clearRtcRefreshTimers() {
     for (const id of rtcRefreshTimers) clearTimeout(id);
     rtcRefreshTimers = [];
+    rtcRefreshPendingForce = false;
   }
 
   function closeAllHostRtc() {
     clearRtcRefreshTimers();
+    rtcNeedsTrackSwap = false;
     for (const pc of rtcHostPcs.values()) {
       try { pc.close(); } catch (_) {}
     }
     rtcHostPcs.clear();
+    if (rtcCapturedStream) {
+      try {
+        for (const t of rtcCapturedStream.getTracks()) t.stop();
+      } catch (_) {}
+    }
     rtcCapturedVideo = null;
     rtcCapturedSrc = "";
     rtcCapturedStream = null;
   }
 
-  function pushTrackToHostPeers(track) {
+  function markHostTrackNeedsSwap() {
+    if (rtcHostPcs.size === 0) return;
+    rtcNeedsTrackSwap = true;
+    scheduleHostAudioRefresh(true);
+  }
+
+  function pushTrackToHostPeers(track, prevTracksToStop) {
     if (!track) return;
     try { if ("contentHint" in track) track.contentHint = "music"; } catch (_) {}
+    const swaps = [];
     for (const pc of rtcHostPcs.values()) {
       if (pc._lastTrackId === track.id) continue;
       try {
@@ -520,32 +554,48 @@
         if (sender && typeof sender.replaceTrack === "function") {
           pc._audioSender = sender;
           pc._lastTrackId = track.id;
-          sender.replaceTrack(track).then(() => applyHostSenderBitrate(pc)).catch(() => {
-            pc._lastTrackId = null;
-          });
+          swaps.push(
+            sender.replaceTrack(track).then(() => applyHostSenderBitrate(pc)).catch(() => {
+              pc._lastTrackId = null;
+            })
+          );
         }
       } catch (_) {}
+    }
+    if (prevTracksToStop && prevTracksToStop.length) {
+      Promise.all(swaps).then(() => {
+        for (const oldT of prevTracksToStop) {
+          if (oldT && oldT.id !== track.id) {
+            try { oldT.stop(); } catch (_) {}
+          }
+        }
+      }).catch(() => {});
     }
   }
 
   function scheduleHostAudioRefresh(forceRecapture = false) {
     if (rtcHostPcs.size === 0) return;
+    // Never let a non-forced refresh cancel a pending forced recapture!
+    if (!forceRecapture && rtcRefreshPendingForce) return;
+    const effectiveForce = Boolean(forceRecapture || rtcRefreshPendingForce);
     clearRtcRefreshTimers();
-    const attempt = (force) => {
+    rtcRefreshPendingForce = effectiveForce;
+    const attempt = (force, isFinal) => {
+      if (isFinal) rtcRefreshPendingForce = false;
       if (rtcHostPcs.size === 0) return;
       const res = getHostAudioStream(force);
       if (res && res.stream) {
         const t = res.stream.getAudioTracks()[0];
         if (t && t.readyState === "live") {
-          pushTrackToHostPeers(t);
+          pushTrackToHostPeers(t, null);
         }
       }
     };
-    // Run quickly and follow up once MSE finishes binding the new track's audio decoder in Chrome
-    rtcRefreshTimers.push(setTimeout(() => attempt(forceRecapture), 120));
-    if (forceRecapture) {
-      rtcRefreshTimers.push(setTimeout(() => attempt(true), 550));
-      rtcRefreshTimers.push(setTimeout(() => attempt(false), 1200));
+    // Run shortly after the event AND follow up once Chrome's MSE audio decoder is actively outputting PCM
+    rtcRefreshTimers.push(setTimeout(() => attempt(effectiveForce, !effectiveForce), 180));
+    if (effectiveForce) {
+      rtcRefreshTimers.push(setTimeout(() => attempt(true, false), 650));
+      rtcRefreshTimers.push(setTimeout(() => attempt(true, true), 1400));
     }
   }
 
@@ -562,6 +612,7 @@
     ) {
       return { stream: rtcCapturedStream, error: null };
     }
+    const prevTracks = rtcCapturedStream ? rtcCapturedStream.getAudioTracks().slice() : [];
     try {
       let raw = null;
       if (typeof video.captureStream === "function") {
@@ -586,7 +637,7 @@
       const onTrackStale = () => {
         if (rtcCapturedStream === audioOnly) {
           rtcCapturedStream = null;
-          scheduleHostAudioRefresh(true);
+          markHostTrackNeedsSwap();
         }
       };
       primaryTrack.addEventListener("ended", onTrackStale, { once: true });
@@ -595,19 +646,19 @@
         if (rtcCapturedStream === audioOnly && rtcHostPcs.size > 0) {
           const pv = getPrimaryVideo();
           if (pv && !pv.paused && pv.readyState >= 2) {
-            scheduleHostAudioRefresh(true);
+            markHostTrackNeedsSwap();
           }
         }
       });
       if (typeof raw.addEventListener === "function") {
         raw.addEventListener("addtrack", (ev) => {
           if (ev && ev.track && ev.track.kind === "audio" && rtcHostPcs.size > 0) {
-            scheduleHostAudioRefresh(true);
+            markHostTrackNeedsSwap();
           }
         });
       }
-      // Push fresh track seamlessly to all existing peers via replaceTrack()
-      pushTrackToHostPeers(primaryTrack);
+      // Push fresh track seamlessly to all existing peers via replaceTrack(), then stop old replaced tracks
+      pushTrackToHostPeers(primaryTrack, prevTracks);
       return { stream: audioOnly, error: null };
     } catch (err) {
       return { stream: null, error: (err && err.message) || "Audio capture blocked (DRM or restricted media)." };
