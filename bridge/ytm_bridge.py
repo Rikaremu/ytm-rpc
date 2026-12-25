@@ -2812,8 +2812,10 @@ class SyncServer:
     def broadcast(self, state: dict):
         self.current_state = state
         self._state_mono = time.monotonic()
-        if state.get("type") == "CLEAR":
+        if state.get("type") in ("CLEAR", "STATE") and self.host_ad_playing:
             self.host_ad_playing = False
+        if state.get("type") == "STATE" and "adPlaying" not in state:
+            state = dict(state, adPlaying=self.host_ad_playing)
         if self._loop and not self._loop.is_closed():
             data = json.dumps(state, ensure_ascii=False)
             asyncio.run_coroutine_threadsafe(self._broadcast_async(data), self._loop)
@@ -3920,6 +3922,7 @@ class DiscordRPC:
                     "hostName":     _sync_server.host_name,
                     "listenMode":   _sync_server.listen_mode,
                     "rtcBitrate":   _sync_server.rtc_bitrate,
+                    "adPlaying":    False,
                 })
 
             # Auto-hide Discord card while paused unless user opted into Show When Paused

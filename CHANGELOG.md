@@ -8,6 +8,9 @@
   - Enforced strict SDP (`v=0` prefix, no illegal control chars) and ICE candidate validation (`sdpMLineIndex` bounded `0..16`, no booleans/control chars), plus a defensive local peer cap (`RTC_HOST_MAX_PCS = 8`) and `peerId` length guard in `content.js`.
 - **Unauthenticated Pending-Socket Cap, Auth Timeout & Reject Deadlock Fix (`bridge/ytm_bridge.py`):** Separated `_pending_clients` (capped at `20` with a `30s` idle auth timeout) from authenticated `_clients` so unauthenticated sockets cannot fill room listener slots when a Room Password is enabled, and moved `await websocket.close()` outside `self._clients_lock` to eliminate a real event-loop deadlock when rejecting over-capacity WebSockets.
 - **Cloudflare Header Guard & Git Hygiene (`bridge/ytm_bridge.py`, `.gitignore`):** Only trust `CF-Connecting-IP` when `CF-Ray` is also present, and ignore rotated `*.log.*` files in `.gitignore`.
+- **Stale Ad-Muted State & Already-Open Tab Detection (`extension/content.js`, `extension/background.js`, `bridge/ytm_bridge.py`):**
+  - Refreshing or navigating away during a host YouTube ad now immediately clears `host_ad_playing` on `pagehide`, on fresh content-script startup, and automatically on any new `STATE`/`CLEAR` broadcast (so listeners never get stuck on `"Host ad playing - audio muted"`).
+  - Adding, reloading, or updating the extension now automatically attaches `content.js` to already-open YouTube Music / YouTube tabs (`chrome.scripting.executeScript` on Chrome MV3 / `browser.tabs.executeScript` on Firefox MV2, with duplicate-injection guard) so already-playing music is detected immediately without refreshing the tab.
 
 ## Date: 2026-12-24 (v1.5.1 - 0.05x Smooth PLL Sync, Optional WebRTC Live Audio P2P Mode, Faster Tunnel Startup & Dual-Browser Fixes)
 

@@ -21,7 +21,7 @@ Everything runs locally between your browser, the companion bridge (`ytm_bridge.
 - The local sync server binds only to `127.0.0.1`, checks the WebSocket `Origin` header to block cross-site WebSocket hijacking, omits wildcard CORS headers, and serves the listener page with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and a SHA-256 `Content-Security-Policy`.
 - Local Master/Slave UDP forwarding uses a per-session 256-bit `.ipc_token`, input fields and YouTube CDN URLs are validated, native messaging frames are capped in size, and zip extraction checks against path traversal.
 - Turning off Listen Along kills `cloudflared` immediately, closes any active WebRTC peer connections, and sends `CLEAR` to connected listeners.
-- The extension only requests `nativeMessaging`, `storage`, `*://music.youtube.com/*`, and `*://www.youtube.com/*`. Optional **Live Audio (WebRTC P2P)** mode is off by default and uses public STUN servers (`stun.cloudflare.com`, `stun.l.google.com`) only when explicitly enabled. Full details are in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
+- The extension only requests `nativeMessaging`, `storage`, `scripting` (Chrome MV3, solely to attach to already-open YouTube tabs on install/update without requiring a tab refresh), `*://music.youtube.com/*`, and `*://www.youtube.com/*`. Optional **Live Audio (WebRTC P2P)** mode is off by default and uses public STUN servers (`stun.cloudflare.com`, `stun.l.google.com`) only when explicitly enabled. Full details are in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
 
 ## Installation (Windows)
 
@@ -43,8 +43,8 @@ Get-FileHash -Algorithm SHA256 .\ytm-rpc-setup.exe
 
 <!-- LATEST_VERIFICATION_START -->
 - Latest release (`v1.5.2`, `ytm-rpc-setup.exe`)
-  - SHA-256: `b4a3dd2ec3d35328b3d9fac13c56d8468e55bddb0756e07133f05562a3f07784`
-  - VirusTotal: [View report](https://www.virustotal.com/gui/file/b4a3dd2ec3d35328b3d9fac13c56d8468e55bddb0756e07133f05562a3f07784)
+  - SHA-256: `896958229f843e7ae59a126963d2349860b04b62876c9ca23509e64895014e42`
+  - VirusTotal: [View report](https://www.virustotal.com/gui/file/896958229f843e7ae59a126963d2349860b04b62876c9ca23509e64895014e42)
 <!-- LATEST_VERIFICATION_END -->
 
 `ytm-rpc-setup.exe` is an unsigned PyInstaller (`--onefile --noupx`) installer built from the source in this repo. Unsigned Windows binaries can occasionally trigger heuristic warnings on a few antivirus engines, so you can inspect the code or build it yourself using `packaging/build_release.py`.

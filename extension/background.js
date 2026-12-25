@@ -260,6 +260,43 @@ function postToNative(msg) {
 
 connectNative();
 
+function injectExistingTabs() {
+  _br.tabs.query({ url: YTM_TAB_URLS }, (tabs) => {
+    if (_br.runtime.lastError || !tabs) return;
+    for (const tab of tabs) {
+      if (!tab || !tab.id || !isAllowedYouTubeUrl(tab.url)) continue;
+      _br.tabs.sendMessage(tab.id, { type: "GET_STATE" }, (resp) => {
+        if (!_br.runtime.lastError && resp) {
+          if (resp.type === "STATE" && !currentState) {
+            currentState = resp;
+            activeTabId = tab.id;
+            if (!rpcStopped) postToNative({ type: "UPDATE", data: resp });
+          }
+          return;
+        }
+        try {
+          if (_br.scripting && typeof _br.scripting.executeScript === "function") {
+            _br.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] }, () => {
+              if (_br.runtime.lastError) {}
+            });
+          } else if (_br.tabs && typeof _br.tabs.executeScript === "function") {
+            _br.tabs.executeScript(tab.id, { file: "content.js" }, () => {
+              if (_br.runtime.lastError) {}
+            });
+          }
+        } catch (_) {}
+      });
+    }
+  });
+}
+
+if (_br.runtime && _br.runtime.onInstalled) {
+  _br.runtime.onInstalled.addListener(() => {
+    injectExistingTabs();
+  });
+}
+setTimeout(injectExistingTabs, 400);
+
 function fallbackSendToYTM(msg) {
   _br.tabs.query({ url: YTM_TAB_URLS }, (tabs) => {
     if (_br.runtime.lastError || !tabs) return;

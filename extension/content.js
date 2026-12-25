@@ -1,6 +1,9 @@
 (function () {
   "use strict";
 
+  if (window.__ytmRpcContentLoaded) return;
+  window.__ytmRpcContentLoaded = true;
+
   const _br = (typeof browser !== 'undefined' ? browser : chrome);
 
   let lastSent = null;
@@ -470,6 +473,7 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
   hookVideo();
   setInterval(sendUpdate, 3000);
+  setTimeout(() => { attachAdObserver(); sendUpdate(true); }, 300);
   setTimeout(() => { attachAdObserver(); sendUpdate(true); }, 2500);
 
   window.addEventListener("yt-navigate-finish", () => {
@@ -496,6 +500,7 @@
   let rtcNeedsTrackSwap = false;
   let rtcSilenceTimer = null;
   let rtcAdMuted = false;
+  let rtcAdStateSynced = false;
   let rtcAdUnmuteTimer = null;
 
   function applyHostTracksEnabled(enabled) {
@@ -517,6 +522,17 @@
 
   function syncHostAdMute() {
     const adNow = isHostAdShowing();
+    if (!rtcAdStateSynced) {
+      rtcAdStateSynced = true;
+      rtcAdMuted = adNow;
+      if (adNow) applyHostTracksEnabled(false);
+      try {
+        _br.runtime.sendMessage({ type: "HOST_AD_STATE", adPlaying: adNow }, () => {
+          if (_br.runtime.lastError) {}
+        });
+      } catch (_) {}
+      return;
+    }
     if (adNow === rtcAdMuted) {
       if (rtcAdMuted && rtcHostPcs.size > 0) applyHostTracksEnabled(false);
       return;
@@ -911,7 +927,16 @@
   }
 
   window.addEventListener("pagehide", () => {
+    const wasAd = rtcAdMuted;
+    rtcAdMuted = false;
     closeAllHostRtc();
+    if (wasAd) {
+      try {
+        _br.runtime.sendMessage({ type: "HOST_AD_STATE", adPlaying: false }, () => {
+          if (_br.runtime.lastError) {}
+        });
+      } catch (_) {}
+    }
     if (lastSent && lastSent.type === "STATE") {
       lastSent = null;
       try {
