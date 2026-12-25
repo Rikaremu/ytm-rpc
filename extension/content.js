@@ -797,8 +797,10 @@
     }
   }
 
+  const RTC_HOST_MAX_PCS = 8;
   function handleHostRtcAssign(peerId) {
-    if (!peerId || typeof RTCPeerConnection === "undefined") return;
+    if (!peerId || typeof peerId !== "string" || peerId.length > 32 || typeof RTCPeerConnection === "undefined") return;
+    if (!rtcHostPcs.has(peerId) && rtcHostPcs.size >= RTC_HOST_MAX_PCS) return;
     if (rtcHostPcs.has(peerId)) {
       try { rtcHostPcs.get(peerId).close(); } catch (_) {}
       rtcHostPcs.delete(peerId);
@@ -972,15 +974,15 @@
     if (msg.type === "GET_STATE") { sendResponse(getState()); return true; }
     if (msg.type === "RESUME")    { sendUpdate(true); }
     if (msg.type === "HOST_REACTION") { showHostReaction(msg.emoji); return; }
-    if (msg.type === "RTC_ASSIGN" && msg.role === "offerer" && msg.peerId) {
+    if (msg.type === "RTC_ASSIGN" && msg.role === "offerer" && typeof msg.peerId === "string" && msg.peerId.length <= 32) {
       handleHostRtcAssign(msg.peerId);
       return;
     }
-    if (msg.type === "RTC_SIGNAL" && msg.from && msg.signal) {
+    if (msg.type === "RTC_SIGNAL" && typeof msg.from === "string" && msg.from.length <= 32 && msg.signal) {
       handleHostRtcSignal(msg.from, msg.signal);
       return;
     }
-    if (msg.type === "RTC_PEER_LEFT" && msg.peerId) {
+    if (msg.type === "RTC_PEER_LEFT" && typeof msg.peerId === "string" && msg.peerId.length <= 32) {
       const pc = rtcHostPcs.get(msg.peerId);
       if (pc) { try { pc.close(); } catch (_) {} rtcHostPcs.delete(msg.peerId); }
       if (rtcHostPcs.size === 0) closeAllHostRtc();

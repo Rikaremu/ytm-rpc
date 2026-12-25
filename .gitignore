@@ -8,6 +8,7 @@ __pycache__/
 *.rar
 *.xpi
 *.log
+*.log.*
 
 # Machine-local runtime state & generated host configs
 .ipc_token

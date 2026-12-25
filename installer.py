@@ -23,7 +23,7 @@ def find_asset(name):
 
 APPDATA       = os.environ.get("APPDATA", EXE_DIR)
 INSTALL_DIR   = os.path.join(APPDATA, "ytm-rpc")
-APP_VERSION   = "1.5.1"
+APP_VERSION   = "1.5.2"
 VERSION_FILE  = os.path.join(INSTALL_DIR, "version.txt")
 BRIDGE_LOG_FILE = os.path.join(INSTALL_DIR, "ytm_bridge.log")
 HOST_DIR      = os.path.join(APPDATA, "Mozilla", "NativeMessagingHosts")
@@ -204,17 +204,17 @@ def _dir_is_ytm_rpc_extension(ext_dir):
     return False
 
 def scan_chromium_extensions():
-    """Return (browsers_found, detected_ext_ids) across Chrome, Edge, and Brave profiles.
-    Detects:
-      - installer's unpacked folder (%APPDATA%\\ytm-rpc\\chrome-extension) if manifest.json exists,
-      - known official IDs in CHROME_EXT_IDS (if not a stale deleted unpacked folder),
-      - any locally loaded unpacked or store build whose on-disk manifest/background targets ytm_rpc_host."""
+    """Return (browsers_found, detected_ext_ids) across Chromium browser profiles.
+    Strictly matches ONLY:
+      - known official IDs in CHROME_EXT_IDS (if on-disk manifest.json exists), or
+      - the installer's own extracted folder (%APPDATA%\\ytm-rpc\\chrome-extension) if verified on disk.
+    Never trusts arbitrary third-party extension IDs found in browser profiles."""
     browsers = []
     detected_ids = set()
 
     ext_dir = os.path.join(INSTALL_DIR, "chrome-extension")
     ext_dir_norm = _norm_path(ext_dir)
-    ext_dir_valid = os.path.isfile(os.path.join(ext_dir, "manifest.json"))
+    ext_dir_valid = os.path.isfile(os.path.join(ext_dir, "manifest.json")) and _dir_is_ytm_rpc_extension(ext_dir)
 
     for browser_name, base_path in chromium_profile_roots().items():
         if not os.path.isdir(base_path): continue
@@ -244,10 +244,9 @@ def scan_chromium_extensions():
                         and bool(resolved_dir)
                         and os.path.isfile(os.path.join(resolved_dir, "manifest.json"))
                     )
-                    by_manifest = bool(resolved_dir) and _dir_is_ytm_rpc_extension(resolved_dir)
-                    if by_path or by_id or by_manifest:
+                    if by_path or by_id:
                         found_in_browser = True
-                        if _is_valid_chromium_ext_id(ext_id):
+                        if ext_id in CHROME_EXT_IDS and _is_valid_chromium_ext_id(ext_id):
                             detected_ids.add(ext_id)
         if found_in_browser:
             browsers.append(browser_name)
@@ -291,10 +290,10 @@ def _safe_extract_zip(zip_path, dest_dir):
 
 
 def sync_chrome_host_manifest(log=None):
-    """Ensure ytm_rpc_host_chrome.json includes every detected YTM-RPC Chromium extension ID.
+    """Write ytm_rpc_host_chrome.json allowing strictly the official pinned CHROME_EXT_IDS.
+    Never auto-trusts unknown extension IDs found in browser profiles (blocks fake-extension takeover).
     Returns True if the manifest file was written/updated, False if already up to date."""
-    _, detected_ids = scan_chromium_extensions()
-    allowed_origins = [f"chrome-extension://{eid}/" for eid in sorted(CHROME_EXT_IDS | detected_ids)]
+    allowed_origins = [f"chrome-extension://{eid}/" for eid in sorted(CHROME_EXT_IDS)]
     manifest_chrome = {
         "name": HOST_NAME,
         "description": "YouTube Music Discord RPC",

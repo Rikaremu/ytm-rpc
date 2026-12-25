@@ -2290,6 +2290,8 @@ AUTH_MAX_ATTEMPTS = 5
 AUTH_WINDOW_SEC = 60.0
 AUTH_LOCKOUT_SEC = 30.0
 AUTH_MAX_TRACKED_IPS = 500
+AUTH_MAX_PENDING_CLIENTS = 20
+AUTH_IDLE_TIMEOUT_SEC = 30.0
 AUTH_REVOKED_REASON = "Host changed the password. Please enter the new password to join stream."
 ALLOWED_REACTIONS = ("\u2764\ufe0f", "\U0001f525", "\U0001f3b5", "\U0001f44f", "\U0001f62d", "\U0001f92f")
 REACT_MIN_INTERVAL_SEC = 0.8
@@ -2297,6 +2299,12 @@ REACT_WINDOW_SEC = 10.0
 REACT_MAX_PER_WINDOW = 5
 RTC_MAX_DIRECT_PEERS = 4
 RTC_MAX_SIGNAL_BYTES = 12288
+RTC_JOIN_MIN_INTERVAL_SEC = 1.0
+RTC_JOIN_WINDOW_SEC = 30.0
+RTC_JOIN_MAX_PER_WINDOW = 8
+RTC_SIGNAL_WINDOW_SEC = 10.0
+RTC_SIGNAL_MAX_PER_WINDOW = 60
+_SDP_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _ALLOWED_LISTEN_MODES = ("youtube", "webrtc")
 _ALLOWED_RTC_BITRATES = (96, 128, 192)
 
@@ -2561,19 +2569,34 @@ class SyncServer:
         if "sdp" in raw_sig and isinstance(raw_sig.get("sdp"), dict):
             s = raw_sig["sdp"]
             stype = str(s.get("type") or "")
-            sbody = str(s.get("sdp") or "")
-            if stype not in ("offer", "answer") or not sbody or len(sbody) > RTC_MAX_SIGNAL_BYTES:
+            sbody = s.get("sdp")
+            if (
+                stype not in ("offer", "answer")
+                or not isinstance(sbody, str)
+                or not sbody.startswith("v=0")
+                or len(sbody) > RTC_MAX_SIGNAL_BYTES
+                or _SDP_ILLEGAL_CTRL_RE.search(sbody)
+            ):
                 return None
             out["sdp"] = {"type": stype, "sdp": sbody}
         elif "candidate" in raw_sig and isinstance(raw_sig.get("candidate"), dict):
             c = raw_sig["candidate"]
-            cand = str(c.get("candidate") or "")
-            if len(cand) > 1024:
+            cand = c.get("candidate")
+            if not isinstance(cand, str) or len(cand) > 1024 or _CTRL_CHARS_RE.search(cand):
+                return None
+            mid_raw = c.get("sdpMid")
+            mid_clean = _clean_text(mid_raw, 64) if isinstance(mid_raw, str) else None
+            idx_raw = c.get("sdpMLineIndex")
+            if idx_raw is None:
+                idx_clean = None
+            elif isinstance(idx_raw, int) and not isinstance(idx_raw, bool) and 0 <= idx_raw <= 16:
+                idx_clean = idx_raw
+            else:
                 return None
             out["candidate"] = {
                 "candidate": cand,
-                "sdpMid": str(c.get("sdpMid") or "")[:64] if c.get("sdpMid") is not None else None,
-                "sdpMLineIndex": int(c.get("sdpMLineIndex")) if isinstance(c.get("sdpMLineIndex"), int) else None,
+                "sdpMid": mid_clean,
+                "sdpMLineIndex": idx_clean,
             }
         else:
             return None
@@ -2668,8 +2691,10 @@ class SyncServer:
         try:
             req = getattr(websocket, "request", None)
             if req is not None:
+                # Only trust CF-Connecting-IP when request actually arrived via Cloudflare (CF-Ray present)
                 cf_ip = req.headers.get("CF-Connecting-IP")
-                if cf_ip:
+                cf_ray = req.headers.get("CF-Ray")
+                if cf_ip and cf_ray:
                     return str(cf_ip).strip()[:64]
         except Exception:
             pass
@@ -2713,6 +2738,8 @@ class SyncServer:
 
             cand = _hash_room_password(raw_password)
             if cand is not None and hmac.compare_digest(cand, expected):
+                if len(self._clients) >= self.effective_max_listeners:
+                    return False, "Room is full.", 0
                 self._auth_failures.pop(ip, None)
                 self._pending_clients.discard(websocket)
                 self._clients.add(websocket)
@@ -2806,25 +2833,47 @@ class SyncServer:
         peer = str(websocket.remote_address)
         peer_id = secrets.token_hex(6)
         needs_auth = False
+        reject_msg = None
         with self._clients_lock:
             limit_now = self.effective_max_listeners
-            if (len(self._clients) + len(self._pending_clients)) >= limit_now:
-                log.warning(f"WS client limit reached ({limit_now}), rejecting {peer}")
-                await websocket.close(code=1013, reason="Server busy")
-                return
-            self._ws_to_peer[websocket] = peer_id
-            self._peer_to_ws[peer_id] = websocket
             if self._password_hash is not None:
-                self._pending_clients.add(websocket)
-                needs_auth = True
+                if len(self._pending_clients) >= AUTH_MAX_PENDING_CLIENTS:
+                    reject_msg = f"WS pending auth limit reached ({AUTH_MAX_PENDING_CLIENTS}), rejecting {peer}"
+                elif len(self._clients) >= limit_now:
+                    reject_msg = f"WS client limit reached ({limit_now}), rejecting {peer}"
+                else:
+                    self._pending_clients.add(websocket)
+                    needs_auth = True
             else:
-                self._clients.add(websocket)
+                if len(self._clients) >= limit_now:
+                    reject_msg = f"WS client limit reached ({limit_now}), rejecting {peer}"
+                else:
+                    self._clients.add(websocket)
+            if reject_msg is None:
+                self._ws_to_peer[websocket] = peer_id
+                self._peer_to_ws[peer_id] = websocket
             count = len(self._clients)
+        if reject_msg is not None:
+            log.warning(reject_msg)
+            await websocket.close(code=1013, reason="Server busy")
+            return
         if needs_auth:
             log.info(f"WS client connected (awaiting password): {peer}")
         else:
             log.info(f"WS client connected: {peer} - {count} total")
             self._schedule_listener_notify()
+        auth_timeout_task = None
+        if needs_auth:
+            async def _enforce_auth_timeout():
+                await asyncio.sleep(AUTH_IDLE_TIMEOUT_SEC)
+                with self._clients_lock:
+                    still_pending = websocket in self._pending_clients
+                if still_pending:
+                    try:
+                        await websocket.close(code=4008, reason="Authentication timeout")
+                    except Exception:
+                        pass
+            auth_timeout_task = asyncio.create_task(_enforce_auth_timeout())
         try:
             if needs_auth:
                 await websocket.send(json.dumps({"type": "AUTH_REQUIRED"}, ensure_ascii=False))
@@ -2835,7 +2884,10 @@ class SyncServer:
                     await websocket.send(json.dumps(snap, ensure_ascii=False))
             last_react_mono = 0.0
             last_ping_mono = 0.0
+            last_rtc_join_mono = 0.0
             react_times: list[float] = []
+            rtc_join_times: list[float] = []
+            rtc_sig_times: list[float] = []
             async for raw in websocket:
                 if not isinstance(raw, str):
                     continue
@@ -2884,6 +2936,12 @@ class SyncServer:
                     if not is_authed:
                         continue
                     if mtype == "RTC_JOIN":
+                        now_r = time.monotonic()
+                        rtc_join_times = [t for t in rtc_join_times if (now_r - t) <= RTC_JOIN_WINDOW_SEC]
+                        if (now_r - last_rtc_join_mono) < RTC_JOIN_MIN_INTERVAL_SEC or len(rtc_join_times) >= RTC_JOIN_MAX_PER_WINDOW:
+                            continue
+                        last_rtc_join_mono = now_r
+                        rtc_join_times.append(now_r)
                         with self._clients_lock:
                             if "canRelay" in msg:
                                 self._rtc_can_relay[peer_id] = bool(msg.get("canRelay"))
@@ -2905,8 +2963,18 @@ class SyncServer:
                                 self._rtc_ready.append(peer_id)
                         self._drain_rtc_waiting()
                     elif mtype == "RTC_SIGNAL":
+                        now_s = time.monotonic()
+                        rtc_sig_times = [t for t in rtc_sig_times if (now_s - t) <= RTC_SIGNAL_WINDOW_SEC]
+                        if len(rtc_sig_times) >= RTC_SIGNAL_MAX_PER_WINDOW:
+                            continue
+                        rtc_sig_times.append(now_s)
                         self._relay_rtc_signal(peer_id, str(msg.get("to") or ""), msg.get("signal"))
                     elif mtype == "RTC_FAILED":
+                        now_f = time.monotonic()
+                        rtc_join_times = [t for t in rtc_join_times if (now_f - t) <= RTC_JOIN_WINDOW_SEC]
+                        if len(rtc_join_times) >= RTC_JOIN_MAX_PER_WINDOW:
+                            continue
+                        rtc_join_times.append(now_f)
                         failed_parent = str(msg.get("peerId") or "")
                         excl_set = None
                         was_assigned = False
@@ -2942,6 +3010,9 @@ class SyncServer:
                     continue
                 ok, reason, retry_after = self._try_authenticate(websocket, msg.get("password"))
                 if ok:
+                    if auth_timeout_task is not None:
+                        auth_timeout_task.cancel()
+                        auth_timeout_task = None
                     log.info(f"WS client authenticated: {peer}")
                     await websocket.send(json.dumps({"type": "AUTH_OK"}, ensure_ascii=False))
                     await websocket.send(json.dumps({"type": "LISTEN_MODE", "mode": self.listen_mode, "bitrate": self.rtc_bitrate}, ensure_ascii=False))
@@ -2957,6 +3028,8 @@ class SyncServer:
         except Exception:
             pass
         finally:
+            if auth_timeout_task is not None:
+                auth_timeout_task.cancel()
             self._detach_rtc_peer(peer_id, rebalance_children=True)
             was_authed = False
             with self._clients_lock:
@@ -4618,7 +4691,7 @@ def main():
                         break
         threading.Thread(target=_slave_failover_monitor, daemon=True, name="Slave-Failover").start()
 
-    ready_payload = {"type": "READY", "version": "1.5.1", "tunnelUrl": None, "master": is_master}
+    ready_payload = {"type": "READY", "version": "1.5.2", "tunnelUrl": None, "master": is_master}
     if is_master:
         ready_payload.update({
             "discordConnected": None,  # _discord_ipc_loop checks immediately and pushes STATUS

@@ -2,7 +2,7 @@ const _br = (typeof browser !== "undefined" ? browser : chrome);
 "use strict";
 
 const SAFE_ARTWORK_HOSTS = ["ytimg.com", "googleusercontent.com", "ggpht.com", "gstatic.com"];
-const MIN_BRIDGE_VERSION = "1.5.1";
+const MIN_BRIDGE_VERSION = "1.5.2";
 
 function isValidCustomTunnelUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return false;

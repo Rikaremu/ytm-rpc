@@ -1,4 +1,14 @@
 # YTM-RPC Project Changelog
+## Date: 2026-12-25 (v1.5.2 - Security Hardening: Fake-Extension Lockdown & Tunnel WebRTC Rate Limiting)
+
+### Security & Hardening
+- **Locked Chromium Native Host Trust (`installer.py`):** `sync_chrome_host_manifest()` now strictly writes only the pinned official extension IDs (`CHROME_EXT_IDS`), never auto-trusting arbitrary third-party extension IDs found in browser profiles (eliminates fake-extension bridge hijack risk).
+- **Tunnel WebRTC Signaling Rate Limits & Strict SDP/ICE Validation (`bridge/ytm_bridge.py`, `extension/content.js`):**
+  - Added per-client sliding-window rate limits on `RTC_JOIN`/`RTC_FAILED` (1s cooldown, max 8/30s) and `RTC_SIGNAL` (max 60/10s) so remote listeners cannot flood the host tab with peer-connection churn.
+  - Enforced strict SDP (`v=0` prefix, no illegal control chars) and ICE candidate validation (`sdpMLineIndex` bounded `0..16`, no booleans/control chars), plus a defensive local peer cap (`RTC_HOST_MAX_PCS = 8`) and `peerId` length guard in `content.js`.
+- **Unauthenticated Pending-Socket Cap, Auth Timeout & Reject Deadlock Fix (`bridge/ytm_bridge.py`):** Separated `_pending_clients` (capped at `20` with a `30s` idle auth timeout) from authenticated `_clients` so unauthenticated sockets cannot fill room listener slots when a Room Password is enabled, and moved `await websocket.close()` outside `self._clients_lock` to eliminate a real event-loop deadlock when rejecting over-capacity WebSockets.
+- **Cloudflare Header Guard & Git Hygiene (`bridge/ytm_bridge.py`, `.gitignore`):** Only trust `CF-Connecting-IP` when `CF-Ray` is also present, and ignore rotated `*.log.*` files in `.gitignore`.
+
 ## Date: 2026-12-24 (v1.5.1 - 0.05x Smooth PLL Sync, Optional WebRTC Live Audio P2P Mode, Faster Tunnel Startup & Dual-Browser Fixes)
 
 ### Added
